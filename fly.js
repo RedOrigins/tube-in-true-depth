@@ -13,13 +13,13 @@ canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); $('load')
 const cam = new THREE.PerspectiveCamera(62, 1, .4, 90000);
 
 /* ---------- settings, remembered in this browser ---------- */
-const opt = { vex: 4, speed: 0, look: 1, names: true, streets: true, marks: true, solid: .75, invert: false };
+const opt = { vex: 4, speed: 0, look: 1, names: true, streets: true, marks: true, far: true, solid: .75, invert: false };
 try { const s = JSON.parse(localStorage.getItem('tube-depth') || '{}'); for (const k in opt) if (typeof s[k] === typeof opt[k]) opt[k] = s[k]; } catch (e) { /* defaults */ }
 opt.vex = clamp(opt.vex, 1, 8); opt.speed = clamp(opt.speed, -1, 1); opt.look = clamp(opt.look, .3, 3); opt.solid = clamp(opt.solid, .1, 1);
 function apply(save) {
   for (const k in opt) { const i = $('s-' + k); if (i.type === 'checkbox') i.checked = opt[k]; else i.value = opt[k]; }
   $('o-vex').textContent = '×' + opt.vex; $('o-speed').textContent = Math.round(CRUISE * 10 ** opt.speed) + ' m/s'; $('o-look').textContent = '×' + opt.look.toFixed(1);
-  TubeWorld.show('streets', opt.streets); TubeCity.opt.on = opt.marks; TubeCity.S.solid.value = opt.solid; $('o-solid').textContent = Math.round(opt.solid * 100) + '%';
+  TubeWorld.show('streets', opt.streets); TubeCity.opt.on = opt.marks; TubeCity.opt.far = opt.far; TubeCity.S.solid.value = opt.solid; $('o-solid').textContent = Math.round(opt.solid * 100) + '%';
   if (save) try { localStorage.setItem('tube-depth', JSON.stringify(opt)); } catch (e) { /* private window */ }
 }
 for (const k in opt) $('s-' + k).addEventListener('input', e => { opt[k] = e.target.type === 'checkbox' ? e.target.checked : +e.target.value; apply(true); });

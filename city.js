@@ -1,17 +1,27 @@
 /* The city above ground: real buildings, bridges, parks, lakes and trees, streamed in as eight sections.
-   Buildings are true to scale in every direction; only the ground under them follows the height stretch. */
+   Buildings are true to scale in every direction; only the ground under them follows the height stretch.
+   Nothing pops into view: ordinary buildings beyond `edge` metres are drawn as plain blocks (one cheap pass), dissolving into the
+   detailed ones as you approach, and each part of the city rises out of the ground when it finishes loading. */
 const TubeCity = (() => {
   const { U, scene, ground, D } = TubeWorld, V2 = THREE.Vector2;
   const PALETTE = ['#b98d6b', '#e3d6bb', '#efe8da', '#9fc0d2', '#6d8ea6', '#c3bfb7', '#7d8289', '#9db3ab', '#a9b4bd', '#f7f5ef', '#b5674f', '#d8b04a', '#7fa9d0', '#8aa777', '#cfc3a9', '#9a7a62'].map(c => new THREE.Color(c));
-  const S = { ...U, city: { value: 0 }, solid: { value: .8 }, tones: { value: PALETTE } }, tiles = [], opt = { on: true };
-  const FOG = 'uniform vec3 fogc;uniform float fog;vec3 fogged(vec3 c,float d){return mix(c,fogc,1.-exp(-d*d/(fog*fog)));}const vec3 SUN=vec3(-.52,.62,.58);';
-  const VERT = `uniform float vex;uniform vec3 tones[16];attribute vec2 gc;varying vec3 wp,rp,tone;varying float hh,glass,plain;
-void main(){hh=position.y;tone=tones[int(gc.y+.5)];float k=floor(gc.y+.5);plain=(k>5.5&&k<9.5)||k==11.||k==13.||k==14.?1.:0.;glass=step(2.5,gc.y)*step(gc.y,4.5);wp=vec3(position.x,gc.x*vex+position.y,position.z);rp=vec3(position.x-cameraPosition.x,wp.y-cameraPosition.y,position.z-cameraPosition.z);gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`;
-  const pre = new THREE.ShaderMaterial({ uniforms: S, side: THREE.DoubleSide, colorWrite: false, vertexShader: VERT, fragmentShader: 'uniform float city;void main(){if(city<.02)discard;gl_FragColor=vec4(0.);}' });
-  const skin = new THREE.ShaderMaterial({
-    uniforms: S, side: THREE.DoubleSide, transparent: true, depthWrite: false, depthFunc: THREE.LessEqualDepth, extensions: { derivatives: true }, vertexShader: VERT,
-    fragmentShader: `uniform float city,solid;varying vec3 wp,rp,tone;varying float hh,glass,plain;${FOG}
-void main(){float d=length(rp);vec3 V=-rp/d,N=normalize(cross(dFdx(rp),dFdy(rp)));if(dot(N,V)<0.)N=-N;
+  const S = { ...U, city: { value: 0 }, solid: { value: .8 }, tones: { value: PALETTE }, edge: { value: 4600 }, treeEdge: { value: 7000 }, grow: { value: 1 } }, tiles = [], opt = { on: true, far: true };
+  const FOG = 'uniform vec3 fogc;uniform float fog;vec3 fogged(vec3 c,float d){return mix(c,fogc,1.-exp(-d*d/(fog*fog)));}const vec3 SUN=vec3(-.52,.62,.58);',
+    MIX = 'uniform float edge;float step1(float d){return smoothstep(edge*.78,edge,d);}float speck(){return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))*.998+.001;}';
+  const VERT = `uniform float vex,grow;uniform vec3 tones[16];attribute vec2 gc;varying vec3 wp,rp,tone;varying float hh,glass,plain;
+void main(){hh=position.y;tone=tones[int(gc.y+.5)];float k=floor(gc.y+.5);plain=(k>5.5&&k<9.5)||k==11.||k==13.||k==14.?1.:0.;glass=step(2.5,gc.y)*step(gc.y,4.5);wp=vec3(position.x,gc.x*vex+position.y*grow,position.z);rp=vec3(position.x-cameraPosition.x,wp.y-cameraPosition.y,position.z-cameraPosition.z);gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`;
+  /* kind 0: seen from any distance (landmarks, towers); 1: detailed, dissolving out at the edge; 2: the distant blocks that take over */
+  const depthOnly = kind => new THREE.ShaderMaterial({ defines: { KIND: kind }, uniforms: S, side: THREE.DoubleSide, colorWrite: false, vertexShader: VERT, fragmentShader: `uniform float city;varying vec3 rp;${MIX}void main(){if(city<.02)discard;\n#if KIND==1\nif(speck()<step1(length(rp)))discard;\n#endif\ngl_FragColor=vec4(0.);}` });
+  const surface = kind => new THREE.ShaderMaterial({
+    defines: { KIND: kind }, uniforms: S, side: THREE.DoubleSide, transparent: true, depthWrite: kind === 2, depthFunc: THREE.LessEqualDepth, extensions: { derivatives: true }, vertexShader: VERT,
+    fragmentShader: `uniform float city,solid;varying vec3 wp,rp,tone;varying float hh,glass,plain;${FOG}${MIX}
+void main(){float d=length(rp);
+#if KIND==1
+if(speck()<step1(d))discard;
+#elif KIND==2
+if(speck()>=step1(d)||speck()>city)discard;
+#endif
+vec3 V=-rp/d,N=normalize(cross(dFdx(rp),dFdy(rp)));if(dot(N,V)<0.)N=-N;
 float up=smoothstep(.5,.9,N.y),l=max(dot(N,normalize(SUN)),0.),near=1.-smoothstep(250.,900.,d);
 vec3 c=tone;vec2 t=normalize(vec2(-N.z,N.x)+1e-5);float a=dot(wp.xz,t);
 vec2 w=vec2(a/3.2,hh/3.5),f=fwidth(w)+1e-4;vec2 q=smoothstep(vec2(.24)-f,vec2(.24)+f,abs(fract(w)-.5));float win=(1.-q.x)*(1.-q.y)*near*step(abs(N.y),.45)*(1.-step(.5,plain))*step(1.,hh);
@@ -19,11 +29,18 @@ c=mix(c,mix(vec3(.24,.28,.33),vec3(.75,.88,.96),glass*.6+.25*max(N.y,0.)),win*mi
 c=mix(c,mix(c,vec3(.80,.78,.74),.45),up);
 float sky=.5+.5*N.y;c*=.50+.20*sky+.52*l;c*=mix(1.,smoothstep(-6.,14.,hh)*.35+.65,1.-up);
 if(glass>.5)c+=vec3(.75,.88,.95)*pow(1.-max(dot(N,V),0.),3.)*.35*(1.-up)+vec3(1.,.93,.8)*pow(max(dot(reflect(-V,N),normalize(SUN)),0.),40.)*.5;
-gl_FragColor=vec4(fogged(c,d),city*mix(solid,1.,smoothstep(3500.,9000.,d))*smoothstep(4.,40.,d));}`
+
+#if KIND==2
+gl_FragColor=vec4(fogged(c,d),1.);
+#else
+gl_FragColor=vec4(fogged(c,d),city*mix(solid,1.,smoothstep(edge*.4,edge*.8,d))*smoothstep(4.,40.,d));
+#endif
+}`
   });
+  const LOOK = { b: [depthOnly(0), surface(0)], s: [depthOnly(1), surface(1)], f: [surface(2)] };
   const leaf = new THREE.ShaderMaterial({
     uniforms: S,
-    vertexShader: 'uniform float vex,px,city;attribute float r;varying float d,k;void main(){k=fract(r*7.31);vec3 w=vec3(position.x,position.y*vex+r*.95,position.z);d=distance(w,cameraPosition);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);gl_PointSize=city<.3?0.:min(px*r*projectionMatrix[1][1]*760./d,260.);}',
+    vertexShader: 'uniform float vex,px,city,treeEdge,grow;attribute float r;varying float d,k;void main(){k=fract(r*7.31);vec3 w=vec3(position.x,position.y*vex+r*.95*grow,position.z);d=distance(w,cameraPosition);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);gl_PointSize=city<.3?0.:min(px*r*grow*(1.-smoothstep(treeEdge*.6,treeEdge,d))*projectionMatrix[1][1]*760./d,260.);}',
     fragmentShader: `varying float d,k;${FOG}void main(){vec2 p=gl_PointCoord*2.-1.;p.y=-p.y;float a=atan(p.y,p.x),r=length(p)/(.90+.07*sin(a*5.+k*20.)+.04*sin(a*11.+k*50.));if(r>1.)discard;vec3 n=vec3(p,sqrt(max(0.,1.-r*r)));float l=.52+.50*max(dot(n,normalize(vec3(-.35,.75,.45))),0.);gl_FragColor=vec4(fogged(mix(vec3(.36,.50,.24),vec3(.56,.64,.31),k)*l*1.25,d),1.);}`
   });
 
@@ -43,10 +60,21 @@ gl_FragColor=vec4(fogged(c,d),city*mix(solid,1.,smoothstep(3500.,9000.,d))*smoot
 
   const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
   function builder() { return { p: [], g: [], ix: [], b: [1e9, -1e9, 1e9, -1e9, 0] }; }
-  function flush(t, big, edge) {
+  /* a mesh that rises out of the ground over the second or so after it first appears */
+  const rise = m => { let born = 0; m.onBeforeRender = (r, s, c, g, mat) => { const now = performance.now(); born = born || now; const k = Math.min(1, (now - born) / 1400), v = 1 - (1 - k) ** 3; mat.uniforms.grow.value = v; mat.uniformsNeedUpdate = true; }; return m; };
+  function flush(t, kind) {
     if (!t.ix.length) return; const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(t.p, 3)); geo.setAttribute('gc', new THREE.Float32BufferAttribute(t.g, 2)); geo.setIndex(t.ix);
     const [x0, x1, z0, z1, top] = t.b, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, R = Math.hypot(x1 - x0, z1 - z0) / 2; geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 300, cz), Math.hypot(R, 700 + top));
-    const a = new THREE.Mesh(geo, pre), b = new THREE.Mesh(geo, skin); a.renderOrder = 6; b.renderOrder = 7; scene.add(a, b); tiles.push({ m: [a, b], cx, cz, R, far: big ? 18000 : edge });
+    const m = LOOK[kind].map((look, i) => { const o = rise(new THREE.Mesh(geo, look)); o.renderOrder = kind === 'f' ? 6 : 6 + i; scene.add(o); return o; }); tiles.push({ m, cx, cz, R, kind });
+  }
+  /* stand-in for a distant building: a box of the same area on the rectangle that fits its outline best */
+  function block(q, gz, h, col, t) {
+    let area = 0, best = 1e18, B = null; const k = q.length; for (let i = 0; i < k; i++) { const a = q[i], b = q[(i + 1) % k]; area += a.x * b.y - b.x * a.y; } area = Math.abs(area) / 2; if (area < 90) return;
+    const sides = q.map((a, i) => { const b = q[(i + 1) % k]; return [b.x - a.x, b.y - a.y, Math.hypot(b.x - a.x, b.y - a.y)]; }).sort((a, b) => b[2] - a[2]).slice(0, 5);
+    for (const [dx, dy, l] of sides) { if (l < .1) continue; const u = dx / l, v = dy / l; let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9; for (const p of q) { const a = p.x * u + p.y * v, b = p.y * u - p.x * v; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); } const s = (a1 - a0) * (b1 - b0); if (s < best) { best = s; B = [u, v, a0, a1, b0, b1]; } }
+    if (!B) return; const [u, v, a0, a1, b0, b1] = B, f = Math.sqrt(Math.min(1, area / best)) / 2, ca = (a0 + a1) / 2, cb = (b0 + b1) / 2, la = (a1 - a0) * f, lb = (b1 - b0) * f, base = t.p.length / 3;
+    for (const [s, r] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const a = ca + s * la, b = cb + r * lb, x = a * u - b * v, y = a * v + b * u; t.b[0] = Math.min(t.b[0], x); t.b[1] = Math.max(t.b[1], x); t.b[2] = Math.min(t.b[2], -y); t.b[3] = Math.max(t.b[3], -y); for (const z of [0, h]) { t.p.push(x, z, -y); t.g.push(gz, col); } }
+    t.b[4] = Math.max(t.b[4], h); for (let i = 0; i < 4; i++) { const a = base + i * 2, b = base + (i + 1) % 4 * 2; t.ix.push(a, b, a + 1, b, b + 1, a + 1); } t.ix.push(base + 1, base + 3, base + 5, base + 1, base + 5, base + 7);
   }
   const pause = () => new Promise(r => setTimeout(r, 0));
 
@@ -57,6 +85,7 @@ gl_FragColor=vec4(fogged(c,d),city*mix(solid,1.,smoothstep(3500.,9000.,d))*smoot
       const ox = dv.getInt32(o, true) / 10, oy = dv.getInt32(o + 4, true) / 10, gz = dv.getInt16(o + 8, true) / 10, lo = dv.getInt16(o + 10, true) / 10, h = dv.getInt16(o + 12, true) / 10, rh = dv.getUint16(o + 14, true) / 10, kind = buf[o + 16], col = buf[o + 17], nr = buf[o + 18]; o += 19;
       const rings = []; for (let r = 0; r < nr; r++) { const k = dv.getUint16(o, true); o += 2; const q = []; for (let i = 0; i < k; i++) { q.push(new V2(ox + dv.getInt16(o, true) / 5, oy + dv.getInt16(o + 2, true) / 5)); o += 4; } rings.push(q); }
       const roof = kind & 15, key = (kind & 32 || h > 32 ? 'b' : 's') + Math.floor(ox / size) + ',' + Math.floor(oy / size); let t = groups.get(key); if (!t) groups.set(key, t = builder());
+      if (key[0] === 's') { const fk = 'f' + Math.floor(ox / 4000) + ',' + Math.floor(oy / 4000); let f = groups.get(fk); if (!f) groups.set(fk, f = builder()); block(rings[0], gz, h, col, f); }
       const V = (x, y, hh, g) => { t.p.push(x, hh, -y); t.g.push(g, col); t.b[0] = Math.min(t.b[0], x); t.b[1] = Math.max(t.b[1], x); t.b[2] = Math.min(t.b[2], -y); t.b[3] = Math.max(t.b[3], -y); return t.p.length / 3 - 1; };
       if (roof === 4) { /* a bar between two points: cables, arches, masts */
         const [a, b] = rings[0], A = new THREE.Vector3(a.x, lo, -a.y), B = new THREE.Vector3(b.x, h, -b.y), dir = B.clone().sub(A).normalize(), side = Math.abs(dir.y) > .99 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(-dir.z, 0, dir.x).normalize(), up = side.clone().cross(dir), i = [];
@@ -84,10 +113,10 @@ gl_FragColor=vec4(fogged(c,d),city*mix(solid,1.,smoothstep(3500.,9000.,d))*smoot
       }
       if ((s & 63) === 0 && performance.now() - t0 > 9) { await pause(); t0 = performance.now(); }
     }
-    for (const [k, t] of groups) { flush(t, k[0] === 'b', n <= 4 ? 5200 : 6500); if (performance.now() - t0 > 9) { await pause(); t0 = performance.now(); } }
+    for (const [k, t] of groups) { flush(t, k[0]); if (performance.now() - t0 > 9) { await pause(); t0 = performance.now(); } }
     const tr = new Int32Array(bytes(C.trees).buffer), wood = new Map();
     for (let i = 0; i < tr.length; i += 2) { const x = tr[i], y = tr[i + 1], key = Math.floor(x / 3000) + ',' + Math.floor(y / 3000); if (!wood.has(key)) wood.set(key, { p: [], r: [] }); const w = wood.get(key); w.p.push(x, ground(x, y), -y); w.r.push(4.5 + (Math.abs(x * 13 + y * 7) % 40) / 11); }
-    for (const w of wood.values()) { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(w.p, 3)); geo.setAttribute('r', new THREE.Float32BufferAttribute(w.r, 1)); geo.computeBoundingSphere(); const c = geo.boundingSphere, m = new THREE.Points(geo, leaf); c.radius += 900; m.renderOrder = 8; scene.add(m); tiles.push({ m: [m], cx: c.center.x, cz: c.center.z, R: 1800, far: 7000 }); }
+    for (const w of wood.values()) { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(w.p, 3)); geo.setAttribute('r', new THREE.Float32BufferAttribute(w.r, 1)); geo.computeBoundingSphere(); const c = geo.boundingSphere, m = rise(new THREE.Points(geo, leaf)); c.radius += 900; m.renderOrder = 8; scene.add(m); tiles.push({ m: [m], cx: c.center.x, cz: c.center.z, R: 2200, kind: 't' }); }
     if (C.river && C.river[0].length) { const p = C.river[0], o = []; for (let i = 0; i < p.length; i += 2) o.push(p[i], 1.5, -p[i + 1]); TubeWorld.addRiver(o, C.river[1]); }
     for (const l of C.labels || []) TubeWorld.addMark(l);
     delete window.CITY[n];
@@ -106,8 +135,11 @@ gl_FragColor=vec4(fogged(c,d),city*mix(solid,1.,smoothstep(3500.,9000.,d))*smoot
   return {
     load, tiles, done, loaded: false, range: matchMedia('(hover:none)').matches ? .55 : 1, opt, S,
     update(cam, under, dt) {
-      const want = opt.on ? 1 - under : 0; S.city.value += (want - S.city.value) * (1 - Math.exp(-dt * 5)); const show = S.city.value > .02, near = TubeCity.range;
-      for (const t of tiles) { const v = show && Math.hypot(t.cx - cam.position.x, t.cz - cam.position.z) - t.R < t.far * near; for (const m of t.m) m.visible = v; }
+      const want = opt.on ? 1 - under : 0; S.city.value += (want - S.city.value) * (1 - Math.exp(-dt * 5)); const show = S.city.value > .02, edge = S.edge.value = (opt.far ? 4600 : 5600) * TubeCity.range, trees = S.treeEdge.value = 7000 * TubeCity.range;
+      for (const t of tiles) {
+        const flat = Math.hypot(t.cx - cam.position.x, t.cz - cam.position.z), v = show && (t.kind === 's' ? flat - t.R < edge : t.kind === 't' ? flat - t.R < trees : t.kind === 'f' ? opt.far && flat - t.R < 38000 && Math.hypot(flat, cam.position.y) + t.R > edge * .78 : flat - t.R < 38000);
+        for (const m of t.m) m.visible = v;
+      }
     }
   };
 })();
