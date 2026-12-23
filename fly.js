@@ -13,13 +13,13 @@ canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); $('load')
 const cam = new THREE.PerspectiveCamera(62, 1, .4, 90000);
 
 /* ---------- settings, remembered in this browser ---------- */
-const opt = { vex: 4, speed: 0, look: 1, names: true, streets: true, marks: true, invert: false };
+const opt = { vex: 4, speed: 0, look: 1, names: true, streets: true, marks: true, solid: .75, invert: false };
 try { const s = JSON.parse(localStorage.getItem('tube-depth') || '{}'); for (const k in opt) if (typeof s[k] === typeof opt[k]) opt[k] = s[k]; } catch (e) { /* defaults */ }
-opt.vex = clamp(opt.vex, 1, 8); opt.speed = clamp(opt.speed, -1, 1); opt.look = clamp(opt.look, .3, 3);
+opt.vex = clamp(opt.vex, 1, 8); opt.speed = clamp(opt.speed, -1, 1); opt.look = clamp(opt.look, .3, 3); opt.solid = clamp(opt.solid, .1, 1);
 function apply(save) {
   for (const k in opt) { const i = $('s-' + k); if (i.type === 'checkbox') i.checked = opt[k]; else i.value = opt[k]; }
   $('o-vex').textContent = '×' + opt.vex; $('o-speed').textContent = Math.round(CRUISE * 10 ** opt.speed) + ' m/s'; $('o-look').textContent = '×' + opt.look.toFixed(1);
-  TubeWorld.show('streets', opt.streets); TubeWorld.show('marks', opt.marks);
+  TubeWorld.show('streets', opt.streets); TubeCity.opt.on = opt.marks; TubeCity.S.solid.value = opt.solid; $('o-solid').textContent = Math.round(opt.solid * 100) + '%';
   if (save) try { localStorage.setItem('tube-depth', JSON.stringify(opt)); } catch (e) { /* private window */ }
 }
 for (const k in opt) $('s-' + k).addEventListener('input', e => { opt[k] = e.target.type === 'checkbox' ? e.target.checked : +e.target.value; apply(true); });
@@ -155,19 +155,20 @@ function showTip() {
 }
 
 /* ---------- names in the scene ---------- */
-const names = [...stations, ...markList].map(o => { const s = el('span', o.name, o.mark ? 'mark' : ''); $('labels').append(s); return { o, s, w: o.name.length * .54, on: false }; });
+const names = [], addName = o => { const s = el('span', o.name, o.mark ? 'mark' : ''); $('labels').append(s); names.push({ o, s, w: o.name.length * .54, on: false }); };
+stations.forEach(addName); markList.forEach(addName); TubeWorld.onMark(addName);
 function placeNames() {
   const vx = U.vex.value, far = mix(9000, 3400, under), list = [];
   for (const n of names) {
     const o = n.o; n.ok = false; if (o.mark ? !opt.marks || under > .5 : !opt.names) continue;
-    P.set(o.x, (o.mark ? o.top + 4 : (selected ? (o.pl.find(p => selected.includes(p[0])) || [0, 0, 0, o.low])[3] : o.low) + RAIL) * vx, -o.y); const d = P.distanceTo(cam.position); if (d > far * (o.mark ? .7 : 1) || d < 40) continue;
+    P.set(o.x, o.mark ? o.g * vx + o.h + 5 : ((selected ? (o.pl.find(p => selected.includes(p[0])) || [0, 0, 0, o.low])[3] : o.low) + RAIL) * vx, -o.y); const d = P.distanceTo(cam.position); if (d > (o.mark ? 1800 + o.h * 26 : far) || d < 40) continue;
     if (selected && !o.mark && !o.pl.some(p => selected.includes(p[0]))) continue;
     P.project(cam); if (P.z > 1 || Math.abs(P.x) > 1 || Math.abs(P.y) > 1) continue;
     n.x = (P.x + 1) / 2 * W; n.y = (1 - P.y) / 2 * HH; n.d = d; n.ok = true; n.rank = d / (o.mark ? .8 : 1 + (o.lines - 1) * .35) * (n.on ? .85 : 1); list.push(n);
   }
   list.sort((a, b) => a.rank - b.rank); const small = W < 700, used = [[0, 0, small ? W * .5 : flown ? 260 : 420, small ? 60 : flown ? 60 : 140], [W - (small ? 170 : 260), 0, W, 160], [W - 200, HH - 200, W, HH], [W / 2 - 20, HH / 2 - 20, W / 2 + (aim ? 240 : 20), HH / 2 + (aim ? 110 : 20)]]; let k = 0;
   for (const n of list) {
-    const f = clamp(1 - n.d / far, 0, 1), px = mix(12.5, 17, f * f), w = n.w * px, x = n.o.mark ? n.x - w / 2 : n.x + 12, y = n.o.mark ? n.y - px - 6 : n.y - px / 2, b = [x - 3, y - 3, x + w + 3, y + px + 3];
+    const f = clamp(1 - n.d / (n.o.mark ? 1800 + n.o.h * 26 : far), 0, 1), px = mix(12.5, 17, f * f), w = n.w * px, x = n.o.mark ? n.x - w / 2 : n.x + 12, y = n.o.mark ? n.y - px - 6 : n.y - px / 2, b = [x - 3, y - 3, x + w + 3, y + px + 3];
     if (k >= (small ? 16 : 40) || used.some(p => b[0] < p[2] && b[2] > p[0] && b[1] < p[3] && b[3] > p[1])) { n.ok = false; continue; }
     used.push(b); k++; n.s.style.cssText = `display:block;font-size:${px.toFixed(1)}px;opacity:${clamp(f * 4, 0, 1).toFixed(2)};transform:translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
   }
@@ -231,17 +232,17 @@ function step(dt) {
   cam.position.set(fly.x, fly.y * vx, fly.z); fwd.set(Math.sin(fly.yaw) * Math.cos(fly.pitch), Math.sin(fly.pitch), Math.cos(fly.yaw) * Math.cos(fly.pitch)); cam.lookAt(P.copy(cam.position).add(fwd));
   fly.fov += ((W < HH ? 76 : 62) + (fly.sprint && !calm ? 13 : 0) - fly.fov) * ease(5, dt); cam.fov = fly.fov;
   const h = cam.position.y - ground(fly.x, -fly.z) * vx; cam.near = clamp(h * .06, .4, 12); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
-  under += ((h < 0 ? 1 : 0) - under) * ease(7, dt); U.under.value = under; stage.classList.toggle('under', under > .5); TubeWorld.update(under);
+  under += ((h < 0 ? 1 : 0) - under) * ease(7, dt); U.under.value = under; stage.classList.toggle('under', under > .5); TubeWorld.update(under); TubeCity.update(cam, under, dt);
   // highlight fades between lines instead of snapping
   const target = aim && aim.ls ? aim.ls : null, same = (v, l) => l && v.x === l[0] && v.y === l[1 % l.length] && v.z === l[2 % l.length], fade = (v, amt, l, r) => { if (l && !same(v.value, l) && amt.value < .08) v.value.set(l[0], l[1 % l.length], l[2 % l.length]); amt.value += ((same(v.value, l) ? 1 : 0) - amt.value) * ease(r, dt); };
   fade(U.hov, U.hovA, target, 14); fade(U.sel, U.selA, selected, 9);
 }
 function tick(now) {
-  requestAnimationFrame(tick); const raw = (now - last) / 1000 || 0, dt = Math.min(.1, raw); last = now; if (!calm) U.time.value += dt; if ($('map').open) return;
+  requestAnimationFrame(tick); const raw = (now - last) / 1000 || 0, dt = Math.min(.25, raw); last = now; if (!calm) U.time.value += dt; if ($('map').open) return;
   step(dt); gl.render(scene, cam); frame++;
   if (frame % 3 === 0) { aim = look(W / 2, HH / 2); showTip(); } if (frame % 2 === 0) placeNames(); if (frame % 5 === 0) readout(); if (frame % 3 === 1) drawMini();
-  if (!window.TUBE_NOAUTO && frame > 60 && raw < .5) { slow = mix(slow, raw, .04); if (slow > .034 && ratio > .7) { ratio = Math.max(.7, ratio * .8); slow = .016; size(); } }   // soften the picture before dropping frames
+  if (!window.TUBE_NOAUTO && frame > 60 && raw < .5) { slow = mix(slow, raw, .04); if (slow > .029 && (TubeCity.range > .3 || ratio > .7)) { if (TubeCity.range > .3) TubeCity.range *= .75; if (slow > .045 || TubeCity.range <= .5) ratio = Math.max(.7, ratio * .8); slow = .016; size(); } }   // draw fewer distant buildings and soften the picture before dropping frames
 }
-apply(false); hint(); size(); requestAnimationFrame(t => { last = t; tick(t); $('load').classList.add('gone'); });
+apply(false); hint(); size(); requestAnimationFrame(t => { last = t; tick(t); $('load').classList.add('gone'); setTimeout(() => TubeCity.load(fly.x, fly.z), 300); });
 window.TUBE_DEBUG = { fly, U, stations, look, act, goToStation, opt, cam, D, chains, gl, get aim() { return aim; }, get selected() { return selected; }, get glide() { return glide; } };
 }

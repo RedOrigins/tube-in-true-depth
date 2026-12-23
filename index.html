@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Tube in true depth</title>
-<meta name="claude:search" content="Free-flying 3D model of the whole London Underground at real platform depths. Fly with WASD and mouse look, like a game spectator mode, over a sandy map of London and down through dark clay among the coloured tunnels. Aim at a tunnel or station to see its name and depth, click to highlight or fly there, or jump using the map. Also: 3D tube map, London Underground fly-through, tunnel depth viewer.">
+<meta name="claude:search" content="Free-flying 3D model of the whole London Underground at real platform depths. Fly with WASD and mouse look, like a game spectator mode, over London's real buildings, bridges and parks and down through dark clay among the coloured tunnels. Aim at a tunnel or station to see its name and depth, click to highlight or fly there, or jump using the map. Also: 3D tube map, London Underground fly-through, tunnel depth viewer.">
 <meta name="description" content="Fly freely around the whole London Underground in 3D, at its real positions and platform depths.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hammersmith+One&family=Cabin:wght@400;600&display=swap">
@@ -28,7 +28,8 @@
  <label for="s-look"><span>Mouse sensitivity <output id="o-look"></output></span><input id="s-look" type="range" min="0.3" max="3" step="0.1"></label>
  <label for="s-names"><input id="s-names" type="checkbox"> Station names</label>
  <label for="s-streets"><input id="s-streets" type="checkbox"> Streets and grid</label>
- <label for="s-marks"><input id="s-marks" type="checkbox"> Landmarks</label>
+ <label for="s-marks"><input id="s-marks" type="checkbox"> Buildings and trees</label>
+ <label for="s-solid"><span>Building solidity <output id="o-solid"></output></span><input id="s-solid" type="range" min="0.1" max="1" step="0.05"></label>
  <label for="s-invert"><input id="s-invert" type="checkbox"> Invert mouse up and down</label>
  <div><button id="fullb">Full screen</button><button id="aboutb">About the data</button></div>
 </section>
@@ -37,12 +38,13 @@
 <p><b>Routes.</b> Every running tunnel and surface track follows its mapped line in OpenStreetMap, with each direction drawn separately.</p>
 <p><b>Depths.</b> Platform levels come from Transport for London's freedom of information release FOI-0493-2223. Between stations the level is interpolated, so dips and humps between platforms are missing. Open-air and shallow stations are pinned to the terrain and can sit a few metres off TfL's figure.</p>
 <p><b>Ground.</b> OS Terrain 50 heights on a 100 m grid. Bold grid squares are 500 m wide, fine ones 100 m. Depths are measured against this surface, so they can differ from published figures by a few metres.</p>
-<p><b>Illustrative.</b> Tunnel linings, lights and landmarks are simplified drawings. From far away, tunnels are drawn thicker than life so you can see them. “Height stretch” exaggerates the vertical; ×1 is true scale.</p>
+<p><b>Illustrative.</b> Tunnel linings and lights are simplified drawings. Building outlines are real and true to scale, but heights are estimated where none is recorded, and colours, windows and some landmark details are drawn. From far away, tunnels are drawn thicker than life so you can see them. “Height stretch” exaggerates the vertical; ×1 is true scale.</p>
 <p><b>Not included.</b> The Elizabeth line, DLR, Overground and trams, because I found no published platform levels for them.</p>
-<p>Processed network from <a href="https://github.com/martincantcode/london3d">martincantcode/london3d</a> (MIT). Map data © OpenStreetMap contributors, <a href="https://www.openstreetmap.org/copyright">ODbL</a>. Contains OS data © Crown copyright and database right 2026. Not affiliated with Transport for London.</p>
+<p>Processed network from <a href="https://github.com/martincantcode/london3d">martincantcode/london3d</a> (MIT). Buildings, bridges and parks from <a href="https://overturemaps.org">Overture Maps Foundation</a>. Map data © OpenStreetMap contributors, <a href="https://www.openstreetmap.org/copyright">ODbL</a>. Contains OS data © Crown copyright and database right 2026. Not affiliated with Transport for London.</p>
 <button id="aboutx">Close</button></dialog>
 <script src="data.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="world.js"></script>
+<script src="city.js"></script>
 <script src="fly.js"></script>
 </body></html>

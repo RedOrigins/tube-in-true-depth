@@ -18,7 +18,8 @@ const TubeWorld = (() => {
   const pal = D.lines.map(l => new THREE.Color(l[1]));
   const U = {
     vex: { value: 4 }, under: { value: 0 }, fog: { value: 15000 }, fogc: { value: new THREE.Color() }, time: { value: 0 }, px: { value: 1 }, pal: { value: pal },
-    hov: { value: new V3(-1, -1, -1) }, hovA: { value: 0 }, sel: { value: new V3(-1, -1, -1) }, selA: { value: 0 }, streets: { value: 1 }
+    hov: { value: new V3(-1, -1, -1) }, hovA: { value: 0 }, sel: { value: new V3(-1, -1, -1) }, selA: { value: 0 }, streets: { value: 1 },
+    landA: { value: null }, landB: { value: null }, landAr: { value: new THREE.Vector4(0, 0, 1, 1) }, landBr: { value: new THREE.Vector4(0, 0, 1, 1) }
   };
   const FOG = 'uniform vec3 fogc;uniform float fog;vec3 fogged(vec3 c,float d){return mix(c,fogc,1.-exp(-d*d/(fog*fog)));}';
   const SUN = 'const vec3 SUN=vec3(-.52,.62,.58);';
@@ -54,12 +55,14 @@ gl_FragColor=vec4(mix(a,b,under)+(h(gl_FragCoord.xy)-.5)/200.,1.);}` }), -10);
     surface = add(buffer([['position', p, 3], ['slope', sl, 2]], ix), new THREE.ShaderMaterial({
       uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide, extensions: { derivatives: true },
       vertexShader: 'uniform float vex;attribute vec2 slope;varying vec3 wp,n;void main(){n=vec3(-slope.x*vex,1.,-slope.y*vex);wp=vec3(position.x,position.y*vex,position.z);gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}',
-      fragmentShader: `uniform float under,streets;varying vec3 wp,n;${FOG}${SUN}
+      fragmentShader: `uniform float under,streets;uniform sampler2D landA,landB;uniform vec4 landAr,landBr;varying vec3 wp,n;${FOG}${SUN}
 float grid(vec2 p,float w){vec2 f=fwidth(p)+1e-5,g=abs(fract(p-.5)-.5)/f;return (1.-smoothstep(w,w+1.,min(g.x,g.y)))*(1.-smoothstep(.1,.35,max(f.x,f.y)));}
 void main(){float d=distance(wp,cameraPosition);vec3 N=normalize(n);bool above=dot(N,cameraPosition-wp)>0.;
 float g=max(grid(wp.xz/100.,.1)*.3,grid(wp.xz/500.,.5)*.6)*streets,l=dot(N,normalize(SUN));
 vec3 c;float a;
-if(above){c=mix(vec3(.55,.46,.33),vec3(1.,.90,.66),clamp(l*1.15,0.,1.));c=mix(c,vec3(.98,.95,.84),smoothstep(60.,150.,wp.y*.25)*.4);c=mix(c,vec3(.42,.33,.2),g);a=mix(.30,.62,g);
+if(above){c=mix(vec3(.55,.46,.33),vec3(1.,.90,.66),clamp(l*1.15,0.,1.));c=mix(c,vec3(.98,.95,.84),smoothstep(60.,150.,wp.y*.25)*.4);vec2 q=(wp.xz-landBr.xy)/landBr.zw;vec3 land=(q.x>0.&&q.y>0.&&q.x<1.&&q.y<1.)?texture2D(landB,q).rgb:texture2D(landA,(wp.xz-landAr.xy)/landAr.zw).rgb;float lit=.62+.45*clamp(l*1.15,0.,1.);
+ c=mix(c,vec3(.64,.72,.40)*lit,land.r*.9);c=mix(c,vec3(.44,.56,.29)*lit,land.g*.95);c=mix(c,vec3(.30,.60,.76),land.b);
+ c=mix(c,vec3(.42,.33,.2),g*(1.-land.b));a=mix(.30,.62,g);a=mix(a,.62,max(land.r*.5,max(land.g,land.b)));
  float s=pow(1.-abs(dot(N,normalize(cameraPosition-wp))),3.);a=mix(a,.75,s*.55);}
 else{float lamp=exp(-d/420.);c=vec3(.36,.245,.165)*(.75+.5*l)+vec3(.30,.19,.11)*lamp;c=mix(c,vec3(.16,.095,.055),g);a=.86;}
 gl_FragColor=vec4(fogged(c,d),a*smoothstep(1.,25.,d));}` }), 1);
@@ -74,9 +77,10 @@ gl_FragColor=vec4(fogged(c,d),a*smoothstep(1.,25.,d));}` }), 1);
   }
 
   /* ---- the Thames ---- */
+  let addRiver;
   {
     const p = D.river[0].map((v, i) => i % 3 === 2 ? 0 : v), out = []; for (let i = 0; i < p.length; i += 3) out.push(p[i], D.river[0][i + 2] + 1.5, -p[i + 1]);
-    add(buffer([['position', out, 3]], D.river[1]), new THREE.ShaderMaterial({
+    const water = new THREE.ShaderMaterial({
       uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       vertexShader: 'uniform float vex;varying vec3 wp;void main(){wp=vec3(position.x,position.y*vex,position.z);gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}',
       fragmentShader: `uniform float time,under;varying vec3 wp;${FOG}${SUN}
@@ -85,7 +89,8 @@ vec2 w=vec2(sin(p.x*.11+p.y*.05+time*1.3)+sin(p.x*.031-p.y*.083-time*.8)+.6*sin(
 vec3 n=normalize(vec3(w.x,1.,w.y));vec3 c;float a;
 if(v.y>0.){float fr=pow(1.-max(dot(n,v),0.),4.);c=mix(vec3(.09,.42,.62),vec3(.72,.87,.95),fr*.85);c+=vec3(1.,.93,.75)*pow(max(dot(reflect(-v,n),normalize(SUN)),0.),90.)*.8;a=mix(.74,.95,fr);}
 else{c=vec3(.10,.36,.50)+(w.x+w.y)*.7;a=.88;}
-gl_FragColor=vec4(fogged(c,d),a*smoothstep(2.,30.,d));}` }), 2);
+gl_FragColor=vec4(fogged(c,d),a*smoothstep(2.,30.,d));}` });
+    addRiver = (o, ix) => add(buffer([['position', o, 3]], ix), water, 2); addRiver(out, D.river[1]);
   }
 
   /* ---- tunnels ---- */
@@ -191,32 +196,9 @@ gl_FragColor=vec4(fogged(o,d*(1.-glow*.35)),1.);}` });
       fragmentShader: `uniform float under;varying float d;${FOG}void main(){gl_FragColor=vec4(fogged(mix(vec3(.08),vec3(.95,.85,.72),under),d),.65);}` }), 4, THREE.LineSegments);
   }
 
-  /* ---- landmarks, simplified but at their real heights ---- */
-  const marks = new THREE.Group(), markList = [];
-  {
-    const mat = new THREE.ShaderMaterial({
-      uniforms: { ...U, tint: { value: new THREE.Color('#f7f1e4') } }, side: THREE.DoubleSide,
-      vertexShader: 'varying vec3 wp,n;void main(){vec4 w=modelMatrix*vec4(position,1.);wp=w.xyz;n=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*w;}',
-      fragmentShader: `uniform vec3 tint;varying vec3 wp,n;${FOG}${SUN}void main(){float d=distance(wp,cameraPosition);gl_FragColor=vec4(fogged(tint*(.60+.44*max(dot(normalize(n),normalize(SUN)),0.)),d),1.);}` });
-    const box = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z), cyl = (a, b, h, x = 0, y = 0, z = 0, n = 20) => new THREE.CylinderGeometry(a, b, h, n).translate(x, y + h / 2, z);
-    const make = {
-      'The Shard': () => [cyl(3, 38, 310, 0, 0, 0, 4)],
-      "St Paul's Cathedral": () => [box(75, 34, 36), box(150, 30, 38, 10), cyl(18, 18, 26, 0, 34), new THREE.SphereGeometry(18, 20, 10, 0, 7, 0, Math.PI / 2).translate(0, 60, 0), cyl(1, 4, 33, 0, 78)],
-      'Elizabeth Tower': () => [box(12, 62, 12), box(14.5, 13, 14.5, 0, 56), cyl(0, 10, 27, 0, 69, 0, 4)],
-      'London Eye': () => [new THREE.TorusGeometry(60, 2.2, 8, 48).rotateY(1.2).translate(0, 74, 0), cyl(1.5, 3, 74, 14), cyl(1.5, 3, 74, -4)],
-      'BT Tower': () => [cyl(8, 8, 110), cyl(12, 12, 38, 0, 110), cyl(6, 6, 18, 0, 148), cyl(1, 2, 11, 0, 166)],
-      'One Canada Square': () => [box(56, 205, 56), cyl(0, 40, 30, 0, 205, 0, 4)],
-      'Wembley Stadium': () => [new THREE.CylinderGeometry(140, 125, 45, 36, 1, true).translate(0, 22, 0), new THREE.TorusGeometry(1, .022, 8, 40, Math.PI).scale(157, 133, 157)],
-      "Nelson's Column": () => [box(9, 6, 9), cyl(2, 2.4, 40, 0, 6), cyl(1, 1.3, 6, 0, 46)],
-      'Battersea Power Station': () => [box(150, 45, 70), ...[-65, 65].flatMap(x => [-26, 26].map(z => cyl(4, 5, 64, x, 45, z)))],
-      'Tower Bridge': () => [-41, 41].flatMap(z => [box(18, 50, 18, 0, 0, z), cyl(0, 12, 15, 0, 50, z, 4)]).concat(box(12, 3, 270, 0, 9), box(4, 3, 66, 0, 40))
-    };
-    for (const [name, x, y, h] of D.marks) {
-      const o = new THREE.Group(); for (const g of make[name]()) { const m = new THREE.Mesh(g, mat); o.add(m); }
-      if (name === 'Tower Bridge') o.rotation.y = .35; o.position.set(x, ground(x, y), -y); marks.add(o); markList.push({ name, x, y, top: ground(x, y) + h, h, mark: true });
-    }
-    scene.add(marks);
-  }
+  /* ---- names of landmarks; the buildings themselves come from city.js ---- */
+  const markList = [], heard = [];
+  function addMark([name, x, y, h]) { const o = { name, x, y, h, g: ground(x, y), mark: true }; markList.push(o); for (const f of heard) f(o); }
 
   /* ---- drifting specks around the camera, for a sense of speed ---- */
   {
@@ -229,8 +211,8 @@ gl_FragColor=vec4(fogged(o,d*(1.-glow*.35)),1.);}` });
 
   const DAY = new THREE.Color('#d3e6f0'), CLAY = new THREE.Color('#2b1c14');
   return {
-    D, T, U, scene, ground, chains, stations, markList, RAIL, clamp, mix,
-    show(k, on) { if (k === 'streets') { streets.visible = on; U.streets.value = on ? 1 : 0; } if (k === 'marks') marks.visible = on; },
-    update(under) { U.fogc.value.copy(DAY).lerp(CLAY, under); U.fog.value = mix(15000, 5200, under); for (const o of marks.children) { const w = Math.sqrt(U.vex.value); o.scale.set(w, U.vex.value, w); o.position.y = ground(o.position.x, -o.position.z) * U.vex.value; } }
+    D, T, U, scene, ground, chains, stations, addRiver, markList, addMark, onMark: f => heard.push(f), RAIL, clamp, mix,
+    show(k, on) { if (k === 'streets') { streets.visible = on; U.streets.value = on ? 1 : 0; } },
+    update(under) { U.fogc.value.copy(DAY).lerp(CLAY, under); U.fog.value = mix(15000, 5200, under); }
   };
 })();
