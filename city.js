@@ -28,7 +28,7 @@ gl_FragColor=vec4(fogged(c,d),city*mix(solid,1.,smoothstep(3500.,9000.,d))*smoot
   });
 
   /* ---- parks, woods and lakes are painted into two maps the ground shader reads: one wide, one sharp for the centre ---- */
-  const wide = { x: -36500, z: -23800, w: 65000, h: 38000 }, mid = { x: -7000, z: -5500, w: 16000, h: 10000 };
+  const wide = { x: D.terrain.x0, z: -D.terrain.y1, w: D.terrain.w * 100, h: D.terrain.h * 100 }, mid = { x: -7000, z: -5500, w: 16000, h: 10000 };
   for (const [m, name] of [[wide, 'landA'], [mid, 'landB']]) {
     m.cv = document.createElement('canvas'); const max = Math.min(TubeWorld.maxTexture || 4096, matchMedia('(hover:none)').matches ? 2048 : 4096); m.cv.width = max; m.cv.height = Math.round(max * m.h / m.w); m.g = m.cv.getContext('2d'); m.g.fillStyle = '#000'; m.g.fillRect(0, 0, m.cv.width, m.cv.height);
     m.t = new THREE.CanvasTexture(m.cv); m.t.generateMipmaps = true; m.t.minFilter = THREE.LinearMipmapLinearFilter; m.t.anisotropy = 4; m.t.flipY = false; U[name].value = m.t; U[name + 'r'].value.set(m.x, m.z, m.w, m.h);

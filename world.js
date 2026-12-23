@@ -113,7 +113,7 @@ gl_FragColor=vec4(fogged(c,d),a*smoothstep(2.,30.,d));}` });
         for (let k = 0; k < n; k++) { const t = k / n, t2 = t * t, t3 = t2 * t, h1 = 2 * t3 - 3 * t2 + 1, h2 = t3 - 2 * t2 + t, h4 = t3 - t2; Q.push([h1 * a[0] + h2 * L * A[0] + (1 - h1) * b[0] + h4 * L * B[0], h1 * a[1] + h2 * L * A[1] + (1 - h1) * b[1] + h4 * L * B[1], mix(a[2], b[2], t)]); }
       }
       Q.push(P[P.length - 1]);
-      const near = ls.flatMap(l => stations[l] || []), r = ls.some(l => SUB.includes(D.lines[l][0])) ? 2.5 : 1.9, C = new Float32Array(Q.length * 4), box = [1e9, -1e9, 1e9, -1e9]; let along = 0;
+      const near = ls.flatMap(l => stations[l] || []), r = ls.some(l => D.lines[l][0] === 'Elizabeth') ? 3.1 : ls.some(l => SUB.includes(D.lines[l][0])) ? 2.5 : 1.9, C = new Float32Array(Q.length * 4), box = [1e9, -1e9, 1e9, -1e9]; let along = 0;
       const ring = Q.map((p, i) => {
         const a = Q[Math.max(0, i - 1)], b = Q[Math.min(Q.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; if (i) along += Math.hypot(p[0] - Q[i - 1][0], p[1] - Q[i - 1][1]);
         const st = cls === 'U' && near.some(q => Math.abs(q[0] - p[0]) < 75 && Math.hypot(q[0] - p[0], q[1] - p[1]) < 75 && Math.abs(q[2] + RAIL - p[2]) < 6) ? 1 : 0;

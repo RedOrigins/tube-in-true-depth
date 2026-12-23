@@ -1,6 +1,6 @@
 # Tube in true depth
 
-Fly freely around the whole London Underground in 3D, at its real positions and platform depths.
+Fly freely around the whole London Underground and the Elizabeth line in 3D, at its real positions and platform depths.
 Runs entirely in the browser: no server, build step or API keys.
 
 ![Flying above central London](docs/above.png)
@@ -30,6 +30,7 @@ On a touchscreen: use the pad to move, drag to look, tap a station or tunnel.
 - `city.js`: draws the city above ground from `surface/s1.js` to `s8.js`, one file per section of the map
 - `fly.js`: flying, aiming, labels, maps, settings
 - `data.js`: generated data; do not edit by hand
+- `tools/elizabeth.py`: works out the Elizabeth line's tracks, stations and estimated depths
 - `tools/build_data.py`: regenerates `data.js` and cross-checks platform levels
 - `tools/fetch_overture.py`, `tools/surface.py`: download and build the city; landmarks are refined in `tools/sections/`
 - `tests/smoke.js`: browser test, run with `node tests/smoke.js` (needs Playwright and Chromium)
@@ -42,16 +43,19 @@ git clone --depth 1 https://github.com/martincantcode/london3d
 git clone --depth 1 https://github.com/vwillcox/tube-time-machine
 ```
 ```bash
-python3 tools/build_data.py london3d/data tube-time-machine/data/network.json data.js
-```
-Needs Python 3.8+ and numpy. To rebuild the city (one command per section, 1 to 8):
-```bash
 python3 tools/fetch_overture.py overture
 ```
 ```bash
+python3 tools/elizabeth.py overture london3d/data elizabeth.json
+```
+```bash
+python3 tools/build_data.py london3d/data tube-time-machine/data/network.json data.js elizabeth.json
+```
+Then rebuild the city (one command per section, 1 to 8):
+```bash
 python3 tools/surface.py 4 overture
 ```
-These also need pyarrow, shapely and pyproj.
+Needs Python 3.8+ with numpy, pyarrow, shapely 2.1+, pyproj and pillow.
 
 ## What is measured and what is not
 - **Measured:** routes (OpenStreetMap), platform levels (TfL FOI-0493-2223), ground (OS Terrain 50, 100 m grid).
@@ -59,6 +63,7 @@ These also need pyarrow, shapely and pyproj.
 - **Pinned to the ground:** open-air and shallow stations, which can sit a few metres off TfL's figure.
 - **City:** real building outlines from Overture Maps, true to scale while the ground follows the height stretch. Where no height is recorded it is estimated, and small neighbours are merged into blocks. Colours and windows are invented, and some landmarks and bridge details are drawn by hand.
 - **Drawn:** linings and lights. Distant tunnels are thickened so they stay visible.
-- **Missing:** Elizabeth line, DLR, Overground and trams.
+- **Elizabeth line:** track positions are mapped, but depths are published estimates (sources in `tools/elizabeth.py`), joined by straight slopes to each tunnel mouth.
+- **Missing:** DLR, Overground and trams.
 
 See [ATTRIBUTION.md](ATTRIBUTION.md) before publishing or reusing.

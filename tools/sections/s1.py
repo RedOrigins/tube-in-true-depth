@@ -4,7 +4,6 @@ import math
 PICK = {
     'Centre Point Tower': {'color': 9, 'height': 117, 'parts': False},
     'British Museum': {'color': 1},
-    'St Pancras Renaissance London Hotel': {'color': 10, 'height': 27},
     'Madame Tussauds': {'color': 1, 'height': 16, 'parts': False},
     'Senate House': {'color': 1, 'height': 20, 'parts': False},
     'British Library': {'color': 10, 'height': 24},
@@ -18,7 +17,7 @@ PICK = {
     'Mound Stand': {'color': 0, 'height': 14}, 'Tavern Stand': {'color': 9, 'height': 14}, 'Allen Stand': {'color': 9, 'height': 11}, 'Grand Stand': {'color': 9, 'height': 19},
     'Edrich Stand': {'color': 9, 'height': 15}, 'Compton Stand': {'color': 9, 'height': 15}, 'Warner Stand': {'color': 9, 'height': 16},
 }
-SKIP = ['BT Tower', "Lord's Media Centre", 'St Pancras International Station', 'Gasholder Apartments', '7f7178fd-2710-4d11-9178-75c1d16e31bc'] + '''
+SKIP = ['BT Tower', "Lord's Media Centre", 'Gasholder Apartments', '7f7178fd-2710-4d11-9178-75c1d16e31bc'] + '''
 cce26002-f047-3322-866c-85c3a52b5e2c 5a13d352-c87f-3d6a-8d91-b65f208a390a 6cb41717-f9fa-380b-a09a-a2d4477d109d 5131d58a-74fd-35be-b977-d893bc0c4c35 06b07e30-339f-3daa-9d7b-4e4c8ef215ce
 835da88c-b27d-37e2-b04f-ac38b0447854 1580f655-b31e-3e06-b87a-09733cb8610e 3a895144-32bc-3a0d-83ec-abbe84e93ac0 9ae3021e-6cc2-38bb-812c-1247dfaa22f6 605f10ee-913e-381d-b661-09435ae1f69f
 708b4bc7-fdc0-3f6f-9596-81707d4df0a7 c037d9af-1790-357d-b07e-4a59ba986411 c2e001fc-6995-3d73-882c-984a46f44d5e 98724373-f47e-36c5-ab29-15866475700e 10aac938-35d0-3850-9282-228161026419
@@ -72,7 +71,7 @@ c006e3c2-7329-357d-aced-97154b790f25 350d0ead-d9c9-3a6f-ab68-9b38d6a08b8f 994f68
 acdf52cf-e539-3e24-af88-9de79b4c35eb a3e6fdd1-8570-36ea-87dc-34aae0737483'''.split()     # the museum's glass roof as hundreds of loose triangles: rebuilt below
 RECOLOR = {'9f01926c-0b6e-388c-8398-b8e1d01705da': 7, '4329033d-c630-395e-ac17-b1601d6a8782': 3}
 COLONNADE = [(-125.7, 1233.4), (-132.5, 1242.5), (-75.3, 1284.6), (-68.8, 1275.7), (-69.7, 1275.0), (-61.4, 1263.8), (-47.5, 1274.0), (-49.9, 1277.2), (-46.8, 1279.5), (-42.1, 1273.2), (-62.1, 1258.4), (-76.6, 1277.9), (-86.9, 1270.4), (-85.6, 1268.5), (-114.0, 1247.5), (-115.4, 1249.4), (-126.1, 1241.6), (-111.6, 1222.0), (-132.2, 1206.8), (-137.0, 1213.3), (-133.9, 1215.6), (-131.4, 1212.3), (-116.8, 1222.9), (-124.9, 1234.0), (-125.7, 1233.4)]        # under the museum's entablature
-LABELS = [['BT Tower', -975, 1522, 195], ['British Museum', -147, 1322, 45], ['Centre Point', -331, 954, 123], ['St Pancras clock tower', -13, 2514, 90], ["Lord's", -3350, 2350, 35],
+LABELS = [['BT Tower', -975, 1522, 195], ['British Museum', -147, 1322, 45], ['Centre Point', -331, 954, 123], ["Lord's", -3350, 2350, 35],
           ['Madame Tussauds', -2124, 1645, 34], ['Trellick Tower', -5602, 1649, 105], ['London Central Mosque', -2831, 2315, 50], ['Senate House', -276, 1493, 72]]
 
 
@@ -104,27 +103,6 @@ def build(c):
 
     # Centre Point: plant floor and sign on the roof
     c.box(-330.5, 953, 7, 26, 117, 120.5, 5, 15)
-
-    # St Pancras: Barlow's single-span shed, the flat glazed extension, and the red Gothic hotel
-    ux, uy = -.459, .888; turn = math.degrees(math.atan2(uy, ux))
-    def shed(a, b=0): return -52 + ux * a + uy * b, 2514 + uy * a - ux * b             # a along the platforms, b to the east
-    px, py = shed(118); vault(c, px, py, 74, 208, turn, 10, 31, 6, 14)
-    px, py = shed(326); c.box(px, py, 200, 100, 0, 15, 8, turn)
-    for b in (-36, -18, 0, 18, 36): px, py = shed(326, b); c.box(px, py, 194, 9, 14, 19, 3, turn, roof=3, rh=4)
-    t = 24.4; ex, ey = math.cos(math.radians(t)), math.sin(math.radians(t))
-    def front(a, b=0): return -112 + ex * a - ey * b, 2464 + ey * a + ex * b             # a eastwards along the main front, b back from the street
-    px, py = front(58, 13); c.box(px, py, 104, 15, 26, 39, 6, t, roof=3, rh=12.5)
-    for a in range(14, 105, 10): px, py = front(a, 5); c.box(px, py, 4.5, 6, 24, 34, 10, t, roof=3, rh=4)
-    c.box(-124, 2447, 14, 54, 26, 37, 6, 14, roof=3, rh=10.5); c.box(-131, 2512, 15, 50, 26, 37, 6, 20, roof=3, rh=10.5)
-    def tower(px, py, w, body, top, turn):
-        c.box(px, py, w, w, 0, body, 10, turn); c.box(px, py, w + 1.2, w + 1.2, body - 12, body - 10.5, 1, turn); c.box(px, py, w + 1.2, w + 1.2, body, body + 1.5, 1, turn)
-        c.box(px, py, w - 1, w - 1, body + 1.5, top, 6, turn, roof=1, rh=top - body - 1.6)
-        for k in range(4):
-            a = math.radians(turn + 45 + 90 * k); r = w * .7; c.box(px + r * math.cos(a), py + r * math.sin(a), 2.6, 2.6, body - 14, body + 10, 10, turn, roof=1, rh=8)
-    px, py = front(107, 7); tower(px, py, 10.5, 56, 82, t)
-    for k in range(4):                                                                    # clock faces
-        a = math.radians(t + 90 * k); c.box(px + 5.4 * math.cos(a), py + 5.4 * math.sin(a), .8, 6, 47.5, 53.5, 9, t + 90 * k)
-    px, py = front(4, 8); tower(px, py, 15, 46, 68, t)
 
     # Senate House: stepped white tower
     for w, d, lo, h in ((44, 30, 0, 30), (32, 26, 29, 42), (24, 22, 41, 54), (17, 17, 53, 60), (12, 12, 59, 64)): c.box(-276, 1497, w, d, lo, h, 1, 37)

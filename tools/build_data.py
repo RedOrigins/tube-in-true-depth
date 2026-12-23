@@ -1,6 +1,6 @@
 """Build data.js (whole network) from the london3d dataset, and cross-check platform levels.
 
-usage: python3 -I build_data.py <london3d/data dir> <tube-time-machine/data/network.json> <out.js>
+usage: python3 -I build_data.py <london3d/data dir> <tube-time-machine/data/network.json> <out.js> [elizabeth.json from tools/elizabeth.py]
 
 Coordinates are metres east/north of OSGB 530200,180400; heights are metres above sea level (Ordnance Datum Newlyn).
 """
@@ -10,6 +10,14 @@ import numpy as np
 src, check, out = sys.argv[1:4]
 load = lambda f: json.load(open(f))
 net, water, roads = load(src + '/network.json'), load(src + '/water.json'), load(src + '/roads.json')
+extra = load(sys.argv[4]) if len(sys.argv) > 4 else None
+if extra:                                          # the Elizabeth line: its tracks, and its platforms at stations the Tube already has
+    net['line_colours']['Elizabeth'] = '#6950a1'; net['ways'] += extra['ways']; joined = 0
+    for s in extra['stations']:
+        same = sorted((math.dist((t['x'], t['y']), (s['x'], s['y'])), i) for i, t in enumerate(net['stations']) if t['name'] == s['name'] or t['name'].split(' (')[0] == s['name'])
+        if same and same[0][0] < 450: net['stations'][same[0][1]]['platforms'].append(['Elizabeth', s['x'], s['y'], s['z']]); joined += 1
+        else: net['stations'].append(dict(name=s['name'], x=s['x'], y=s['y'], ground=s['ground'], platforms=[['Elizabeth', s['x'], s['y'], s['z']]]))
+    print('Elizabeth line:', len(extra['stations']), 'stations,', joined, 'shared with the Tube')
 LN = sorted(net['line_colours'])
 MASK_KM = 2.5                                      # how much land to keep either side of the track
 
@@ -58,6 +66,7 @@ for s in load(check)['stations']: other.setdefault(s['n'], []).append(s)
 key = {'Hammersmith & City': 'hammersmith', 'Waterloo & City': 'waterloo'}; d = []
 for s in net['stations']:
     for l, x, y, z in s['platforms']:
+        if l == 'Elizabeth': continue              # both datasets hold the same estimates
         v = [abs(z - o['lv'][key.get(l, l.lower())]) for o in other.get(s['name'], []) if key.get(l, l.lower()) in o.get('lv', {})]
         if v: d.append((min(v), s['name'], l, s['ground'] - z))
 deep = [x for x in d if x[3] > 10]
@@ -67,6 +76,9 @@ print(f"platforms deeper than 10 m {len(deep)}: within 0.2 m {sum(x[0] < .2 for 
 
 # ---- terrain, kept only near the track
 T = load(src + '/terrain.json'); A = np.fromfile(src + '/terrain.bin', '<i2').reshape(T['h'], T['w'])
+if extra:
+    P = np.array(extra['terrain']); L, Rt = max(0, -int(P[:, 0].min())), max(0, int(P[:, 0].max()) - T['w'] + 1); Up, Dn = max(0, -int(P[:, 1].min())), max(0, int(P[:, 1].max()) - T['h'] + 1)
+    A = np.pad(A, ((Up, Dn), (L, Rt)), constant_values=-32768); A[P[:, 1] + Up, P[:, 0] + L] = P[:, 2]; T['w'] += L + Rt; T['h'] += Up + Dn; T['xll'] -= L * 100; T['yll'] -= Dn * 100
 ox, oy = T['origin_osgb']; X = T['xll'] + np.arange(T['w']) * 100 + 25 - ox; Y = T['yll'] + T['h'] * 100 - np.arange(T['h']) * 100 - 25 - oy
 near = np.zeros(A.shape, bool); R = MASK_KM * 1000; k = int(R // 100)
 gy, gx = np.mgrid[-k:k + 1, -k:k + 1]; disc = gx ** 2 + gy ** 2 <= k * k
@@ -74,7 +86,7 @@ for i, j in {(int((Y[0] - w[2][n + 1]) // 100), int((w[2][n] - X[0]) // 100)) fo
     a, b, c, e = max(i - k, 0), min(i + k + 1, T['h']), max(j - k, 0), min(j + k + 1, T['w'])
     near[a:b, c:e] |= disc[a - i + k:b - i + k, c - j + k:e - j + k]
 rows, cols = np.where(near.any(1))[0], np.where(near.any(0))[0]; r0, r1, c0, c1 = rows[0], rows[-1] + 1, cols[0], cols[-1] + 1
-G = np.where(near, A, -32768)[r0:r1, c0:c1]
+near &= A > -32768; G = np.where(near, A, -32768)[r0:r1, c0:c1]
 ok = lambda x, y: 0 <= (i := int((Y[0] - y) // 100)) < T['h'] and 0 <= (j := int((x - X[0]) // 100)) < T['w'] and near[i, j]
 
 # ---- river and main roads

@@ -2,7 +2,7 @@
 
 usage: python3 tools/surface.py <section 1-8> <dir with bld.pq part.pq infra.pq use.pq land.pq water.pq (Overture Maps extracts)>
 
-Every section gets its real buildings (ordinary ones merged into street blocks), bridges, parks, lakes and trees. Landmarks are refined in tools/sections/s<N>.py (everything optional):
+Every section gets its real buildings (ordinary ones merged into street blocks), bridges, parks, lakes and trees. Landmarks are refined in tools/sections/s<N>.py and s<N>_<subject>.py (everything optional):
   PICK    = {"building name or overture id": {"color": 3, "height": 87, "roof": 2, "rh": 10, "parts": False}}   real outlines to correct; detailed 3D parts are used when there are any
   SKIP    = ["name or id", ...]        drop a building, a single part or a bridge
   RECOLOR = {"overture id of a part": 7}
@@ -14,7 +14,7 @@ Everything is drawn at true proportions; only the ground beneath follows the pag
 Hand-made solids, landmark parts and bridges are seen from afar; other buildings under 32 m fade out by about 5 km.
 Roofs: 0 flat, 1 pyramid, 2 dome, 3 ridge (four-cornered outlines only).
 """
-import base64, json, math, os, re, runpy, struct, sys, zlib
+import base64, glob, json, math, os, re, runpy, struct, sys, zlib
 import numpy as np, pyarrow.compute as pc, pyarrow.parquet as pq, shapely
 from pyproj import Transformer
 from shapely.geometry import Polygon
@@ -64,7 +64,10 @@ class Shape:
 
 
 def main(n, data):
-    p = f'{HERE}/sections/s{n}.py'; cfg = runpy.run_path(p) if os.path.exists(p) else {}
+    p = f'{HERE}/sections/s{n}.py'; cfg = runpy.run_path(p) if os.path.exists(p) else {}; builds = [cfg['build']] if 'build' in cfg else []
+    for p in sorted(glob.glob(f'{HERE}/sections/s{n}_*.py')):                                  # big single subjects have files of their own, such as s1_euston.py
+        more = runpy.run_path(p); builds += [more['build']] if 'build' in more else []
+        for k, new in (('PICK', dict), ('RECOLOR', dict), ('SKIP', list), ('LABELS', list)): old = cfg.get(k) or new(); cfg[k] = {**old, **more.get(k, {})} if new is dict else list(old) + list(more.get(k, []))
     pick, skip, recolor, centre = cfg.get('PICK', {}), set(cfg.get('SKIP', [])), cfg.get('RECOLOR', {}), n <= 4; n_trees = cfg.get('TREES', 6000 if centre else 3500)
     min_area, single_area, single_h, track_m = (60, 700, 24, None) if centre else (250, 1800, 30, 700)            # outside the centre only what is near the track, large or tall
     tf = Transformer.from_crs(4326, 27700, always_xy=True)
@@ -165,7 +168,7 @@ def main(n, data):
         put(g, .1, 1.6, 0, 0, pick.get(nm, {}).get('color', 14), gz=z, far=32); n_bridge += river
         if river and '-v' in sys.argv: print('bridge', r['id'], nm, 'bounds', [round(v) for v in g.bounds], 'gz', round(z, 1))
     made = len(solids)
-    if 'build' in cfg: cfg['build'](Shape(solids, ground))
+    for f in builds: f(Shape(solids, ground))
 
     # --- green space, water, trees
     areas = {0: [], 1: [], 2: []}                    # 0 grass, 1 wood, 2 water

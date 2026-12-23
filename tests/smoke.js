@@ -7,7 +7,8 @@ const { chromium } = require('playwright'), path = require('path'), three = proc
   await p.goto('file://' + path.resolve(__dirname, '..', 'index.html')); await p.waitForFunction(() => window.TUBE_DEBUG, null, { timeout: 30000 });
   let bad = 0; const check = (name, ok, got) => { console.log((ok ? 'ok    ' : 'FAIL  ') + name + (got === undefined ? '' : ': ' + got)); if (!ok) bad++; };
   const get = f => p.evaluate(f);
-  check('270 stations', await get(() => TUBE_DEBUG.stations.length) === 270);
+  check('299 stations', await get(() => TUBE_DEBUG.stations.length) === 299);
+  check('Elizabeth line has 41 stations', await get(() => { const T = TUBE_DEBUG, e = T.D.lines.findIndex(l => l[0] === 'Elizabeth'); return T.stations.filter(s => s.pl.some(p => p[0] === e)).length; }) === 41);
   check('Hampstead is deepest', await get(() => TUBE_DEBUG.stations.reduce((a, s) => s.g - s.low > a.g - a.low ? s : a).name) === 'Hampstead');
   await get(() => Object.assign(TUBE_DEBUG.fly, { x: 0, y: 90, z: 0, yaw: Math.PI / 2, pitch: 0 }));
   await p.keyboard.down('d'); await p.keyboard.up('d'); await p.waitForTimeout(900); await get(() => { TUBE_DEBUG.fly.pitch = -.8; });

@@ -143,15 +143,15 @@ function lineAt(x, y, far) {                                         // nearest 
   if (inn) return { ls: inn, inside: inn, x: fly.x, y: fly.y, z: fly.z };
   return hit || close || {};
 }
-const metres = v => Math.round(Math.abs(v)) + ' m', down = v => v < 1.5 ? 'at street level' : metres(v) + ' down';
+const metres = v => Math.round(Math.abs(v)) + ' m', guess = (l, text) => (D.lines[l][0] === 'Elizabeth' && /down/.test(text) ? 'about ' : '') + text, down = v => v < 1.5 ? 'at street level' : metres(v) + ' down';
 let tipKey = '';
 function showTip() {
   const t = $('tip'), a = aim; $('reticle').className = !a ? '' : a.station ? 'stn' : 'aim'; t.classList.toggle('on', !!a); if (!a) return;
   if (t.dataset.w !== W + '|' + tipKey) { t.dataset.w = W + '|' + tipKey; const w = t.offsetWidth, x = W / 2 + 24 + w > W - 10 ? Math.max(10, W - 10 - w) : W / 2 + 24; t.style.left = x + 'px'; t.style.top = `calc(50% + ${x < W / 2 + 24 ? 30 : 18}px)`; }
   const key = a.station ? 's' + a.station.name + a.station.x : a.ls.join() + '|' + down(ground(a.x, -a.z) - a.y); if (key === tipKey) return; tipKey = key;
   const row = (l, text) => { const d = el('div'), i = el('i'); i.style.background = D.lines[l][1]; d.append(i, D.lines[l][0] + (a.station ? '' : ' line')); if (text) d.append(el('span', text)); return d; };
-  if (a.station) { const o = a.station, seen = new Set(); t.replaceChildren(el('b', o.name), ...o.rows.map(([l, z]) => row(l, down(o.g - z))).filter(d => !seen.has(d.textContent) && seen.add(d.textContent))); if (!touch) t.append(el('small', 'Click to fly there')); }
-  else { t.replaceChildren(...a.ls.map(l => row(l))); t.append(el('small', a.inside ? 'You are inside this tunnel' : key.split('|')[1])); }
+  if (a.station) { const o = a.station, seen = new Set(); t.replaceChildren(el('b', o.name), ...o.rows.map(([l, z]) => row(l, guess(l, down(o.g - z)))).filter(d => !seen.has(d.textContent) && seen.add(d.textContent))); if (!touch) t.append(el('small', 'Click to fly there')); }
+  else { t.replaceChildren(...a.ls.map(l => row(l))); t.append(el('small', a.inside ? 'You are inside this tunnel' : guess(a.ls[0], key.split('|')[1]))); }
 }
 
 /* ---------- names in the scene ---------- */
