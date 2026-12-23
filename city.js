@@ -38,6 +38,7 @@ gl_FragColor=vec4(fogged(c,d),city*mix(solid,1.,smoothstep(edge*.4,edge*.8,d))*s
 }`
   });
   const LOOK = { b: [depthOnly(0), surface(0)], s: [depthOnly(1), surface(1)], f: [surface(2)] };
+  for (const m of Object.values(LOOK).flat()) Object.assign(m, { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });       // so the line colours know where buildings are
   const leaf = new THREE.ShaderMaterial({
     uniforms: S,
     vertexShader: 'uniform float vex,px,city,treeEdge,grow;attribute float r;varying float d,k;void main(){k=fract(r*7.31);vec3 w=vec3(position.x,position.y*vex+r*.95*grow,position.z);d=distance(w,cameraPosition);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);gl_PointSize=city<.3?0.:min(px*r*grow*(1.-smoothstep(treeEdge*.6,treeEdge,d))*projectionMatrix[1][1]*760./d,260.);}',

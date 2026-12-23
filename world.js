@@ -18,12 +18,17 @@ const TubeWorld = (() => {
   const pal = D.lines.map(l => new THREE.Color(l[1]));
   const U = {
     vex: { value: 4 }, under: { value: 0 }, fog: { value: 15000 }, fogc: { value: new THREE.Color() }, time: { value: 0 }, px: { value: 1 }, pal: { value: pal },
-    hov: { value: new V3(-1, -1, -1) }, hovA: { value: 0 }, sel: { value: new V3(-1, -1, -1) }, selA: { value: 0 }, streets: { value: 1 },
+    hov: { value: new V3(-1, -1, -1) }, hovA: { value: 0 }, sel: { value: new V3(-1, -1, -1) }, selA: { value: 0 }, streets: { value: 1 }, show: { value: .7 },
     landA: { value: null }, landB: { value: null }, landAr: { value: new THREE.Vector4(0, 0, 1, 1) }, landBr: { value: new THREE.Vector4(0, 0, 1, 1) }
   };
   const FOG = 'uniform vec3 fogc;uniform float fog;vec3 fogged(vec3 c,float d){return mix(c,fogc,1.-exp(-d*d/(fog*fog)));}';
   const SUN = 'const vec3 SUN=vec3(-.52,.62,.58);';
   const scene = new THREE.Scene();
+  /* line colours seen from above: tunnels mark their pixels with 2, and ground and water are drawn in two goes, thinner over those pixels */
+  const above = [], marks = { stencilWrite: true, stencilRef: 2, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp };
+  const cover = (geo, mat, order) => {
+    Object.assign(mat, { stencilWrite: true, stencilRef: 2, stencilFunc: THREE.NotEqualStencilFunc }); const m = add(geo, mat, order), thin = mat.clone(); thin.uniforms = mat.uniforms; thin.defines = { THIN: 1 }; thin.stencilFunc = THREE.EqualStencilFunc; add(geo, thin, order); return m;
+  };
   const add = (geo, mat, order, Kind = THREE.Mesh) => { const m = new Kind(geo, mat); m.frustumCulled = false; m.renderOrder = order; scene.add(m); return m; };
   const buffer = (parts, index) => { const g = new THREE.BufferGeometry(); for (const [n, a, s] of parts) g.setAttribute(n, new THREE.Float32BufferAttribute(a, s)); if (index) g.setIndex(index); return g; };
 
@@ -52,10 +57,10 @@ gl_FragColor=vec4(mix(a,b,under)+(h(gl_FragCoord.xy)-.5)/200.,1.);}` }), -10);
       if (!quad(i, j - 1)) { pt(i, j); pt(i + 1, j); } if (!quad(i, j + 1)) { pt(i, j + 1); pt(i + 1, j + 1); }
       if (!quad(i - 1, j)) { pt(i, j); pt(i, j + 1); } if (!quad(i + 1, j)) { pt(i + 1, j); pt(i + 1, j + 1); }
     }
-    surface = add(buffer([['position', p, 3], ['slope', sl, 2]], ix), new THREE.ShaderMaterial({
+    surface = cover(buffer([['position', p, 3], ['slope', sl, 2]], ix), new THREE.ShaderMaterial({
       uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide, extensions: { derivatives: true },
       vertexShader: 'uniform float vex;attribute vec2 slope;varying vec3 wp,n;void main(){n=vec3(-slope.x*vex,1.,-slope.y*vex);wp=vec3(position.x,position.y*vex,position.z);gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}',
-      fragmentShader: `uniform float under,streets;uniform sampler2D landA,landB;uniform vec4 landAr,landBr;varying vec3 wp,n;${FOG}${SUN}
+      fragmentShader: `uniform float under,streets,show;uniform sampler2D landA,landB;uniform vec4 landAr,landBr;varying vec3 wp,n;${FOG}${SUN}
 float grid(vec2 p,float w){vec2 f=fwidth(p)+1e-5,g=abs(fract(p-.5)-.5)/f;return (1.-smoothstep(w,w+1.,min(g.x,g.y)))*(1.-smoothstep(.1,.35,max(f.x,f.y)));}
 void main(){float d=distance(wp,cameraPosition);vec3 N=normalize(n);bool above=dot(N,cameraPosition-wp)>0.;
 float g=max(grid(wp.xz/100.,.1)*.3,grid(wp.xz/500.,.5)*.6)*streets,l=dot(N,normalize(SUN));
@@ -65,6 +70,10 @@ if(above){c=mix(vec3(.55,.46,.33),vec3(1.,.90,.66),clamp(l*1.15,0.,1.));c=mix(c,
  c=mix(c,vec3(.42,.33,.2),g*(1.-land.b));a=mix(.30,.62,g);a=mix(a,.62,max(land.r*.5,max(land.g,land.b)));
  float s=pow(1.-abs(dot(N,normalize(cameraPosition-wp))),3.);a=mix(a,.75,s*.55);}
 else{float lamp=exp(-d/420.);c=vec3(.36,.245,.165)*(.75+.5*l)+vec3(.30,.19,.11)*lamp;c=mix(c,vec3(.16,.095,.055),g);a=.86;}
+
+#ifdef THIN
+a*=1.-.85*show*(1.-under);
+#endif
 gl_FragColor=vec4(fogged(c,d),a*smoothstep(1.,25.,d));}` }), 1);
     const line = (col, dark, alpha, key) => new THREE.ShaderMaterial({
       uniforms: { ...U, col: { value: new THREE.Color(col) }, dark: { value: new THREE.Color(dark) }, alpha: { value: alpha } }, transparent: true, depthWrite: false,
@@ -83,18 +92,22 @@ gl_FragColor=vec4(fogged(c,d),a*smoothstep(1.,25.,d));}` }), 1);
     const water = new THREE.ShaderMaterial({
       uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       vertexShader: 'uniform float vex;varying vec3 wp;void main(){wp=vec3(position.x,position.y*vex,position.z);gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}',
-      fragmentShader: `uniform float time,under;varying vec3 wp;${FOG}${SUN}
+      fragmentShader: `uniform float time,under,show;varying vec3 wp;${FOG}${SUN}
 void main(){vec3 v=cameraPosition-wp;float d=length(v);v/=d;vec2 p=wp.xz;float f=1.-smoothstep(300.,3500.,d);
 vec2 w=vec2(sin(p.x*.11+p.y*.05+time*1.3)+sin(p.x*.031-p.y*.083-time*.8)+.6*sin(p.x*.27+p.y*.21+time*2.1),cos(p.y*.12-p.x*.04+time*1.1)+cos(p.y*.037+p.x*.071+time*.7)+.6*cos(p.y*.25-p.x*.23-time*1.9))*.05*f;
 vec3 n=normalize(vec3(w.x,1.,w.y));vec3 c;float a;
 if(v.y>0.){float fr=pow(1.-max(dot(n,v),0.),4.);c=mix(vec3(.09,.42,.62),vec3(.72,.87,.95),fr*.85);c+=vec3(1.,.93,.75)*pow(max(dot(reflect(-v,n),normalize(SUN)),0.),90.)*.8;a=mix(.74,.95,fr);}
 else{c=vec3(.10,.36,.50)+(w.x+w.y)*.7;a=.88;}
+
+#ifdef THIN
+a*=1.-.85*show*(1.-under);
+#endif
 gl_FragColor=vec4(fogged(c,d),a*smoothstep(2.,30.,d));}` });
-    addRiver = (o, ix) => add(buffer([['position', o, 3]], ix), water, 2); addRiver(out, D.river[1]);
+    addRiver = (o, ix) => cover(buffer([['position', o, 3]], ix), water, 2); addRiver(out, D.river[1]);
   }
 
   /* ---- tunnels ---- */
-  const chains = [];                                                // centre lines kept for aiming
+  const chains = [];                                              // centre lines kept for aiming
   {
     const stations = {}; for (const s of D.stations) for (const [l, x, y, z] of s[3]) (stations[l] = stations[l] || []).push([x, y, z]);
     const SIDES = 16, tiles = new Map();
@@ -132,24 +145,32 @@ gl_FragColor=vec4(fogged(c,d),a*smoothstep(2.,30.,d));}` });
         });
       }
     }
-    const mat = new THREE.ShaderMaterial({
-      uniforms: U, side: THREE.DoubleSide, extensions: { derivatives: true },
-      vertexShader: `uniform float vex,hovA,selA;uniform vec3 hov,sel,pal[${D.lines.length}];attribute vec2 dir,tube;attribute vec3 ids,kind;
+    /* PASS 0: the tunnels themselves, marked in the stencil so the ground and water can thin out over them. PASS 1: their colours once more over
+       buildings, fainter, and only when looking down so the streets stay readable; just the upper half of each tunnel, in fewer pieces. */
+    const paint = (pass, extra) => new THREE.ShaderMaterial({
+      ...extra, defines: { PASS: pass }, uniforms: U, side: THREE.DoubleSide, extensions: { derivatives: true },
+      vertexShader: `uniform float vex,hovA,selA,under;uniform vec3 hov,sel,pal[${D.lines.length}];attribute vec2 dir,tube;attribute vec3 ids,kind;
 varying vec3 a0,a1,a2,wp,nn;varying float an,al,ug,st,glow,dim;
 float one(float a,vec3 v){return step(min(abs(a-v.x),min(abs(a-v.y),abs(a-v.z))),.5);}
 float among(vec3 v){return max(one(ids.x,v),max(one(ids.y,v),one(ids.z,v)));}
 void main(){a0=pal[int(ids.x+.5)];a1=pal[int(ids.y+.5)];a2=pal[int(ids.z+.5)];an=tube.x;al=tube.y;ug=kind.x;st=kind.z;
 glow=among(hov)*hovA;dim=(1.-among(sel))*selA;
 vec3 c=vec3(position.x,position.y*vex,position.z);float d=distance(c,cameraPosition),t=tube.x*6.2831853;
-float r=max(kind.y+kind.z*1.3,d*.0021*(1.+glow*.45)*(1.-dim*.45));
+float r=max(kind.y+kind.z*1.3,d*mix(.0032,.0021,under)*(1.+glow*.45)*(1.-dim*.45));
 nn=vec3(-dir.y,0.,dir.x)*cos(t)+vec3(0.,sin(t),0.);vec3 o=nn*r;if(kind.x<.5)o.y=o.y*.2-kind.y*.7;
 wp=c+o;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`,
-      fragmentShader: `uniform float under;varying vec3 a0,a1,a2,wp,nn;varying float an,al,ug,st,glow,dim;${FOG}${SUN}
+      fragmentShader: `uniform float under,show;varying vec3 a0,a1,a2,wp,nn;varying float an,al,ug,st,glow,dim;${FOG}${SUN}
 float line(float x,float w){float f=fwidth(x)+1e-5;return (1.-smoothstep(w,w+f,abs(x)))*clamp(w*2./f,0.,1.);}
 void main(){vec3 V=cameraPosition-wp;float d=length(V);V/=d;vec3 N=normalize(nn);bool inside=dot(N,V)<0.;
 float k=fract(an*2.)*3.;vec3 c=k<1.?a0:k<2.?a1:a2;float lum=dot(c,vec3(.3,.59,.11)),black=step(lum,.12);
 c=mix(c,mix(vec3(.10,.105,.12),vec3(.33,.325,.34),under),black);
 c=mix(c,mix(vec3(.70,.68,.63),vec3(.24,.19,.16),under),dim*.88);
+#if PASS>0
+if(inside)discard;float face=max(dot(N,V),0.),a=show*(1.-under)*(1.-dim*.75);
+a*=.62*smoothstep(.05,.40,V.y);
+c*=mix(.50,1.,smoothstep(.12,.50,face))*(.90+.16*max(N.y,0.));c=mix(c,mix(c,vec3(1.),.35),glow*.6);
+gl_FragColor=vec4(fogged(c,d*.75),a);
+#else
 float flange=line(fract(al/3.)-.5,.045),seam=line(fract(al/.6)-.5,.03),bolt=0.;
 vec3 o;
 if(inside&&ug>.5){
@@ -168,10 +189,16 @@ if(inside&&ug>.5){
  if(ug<.5){float tk=1.-smoothstep(80.,260.,d);o=mix(o,o*.62,step(.5,fract(al/2.))*tk*step(0.,N.y));}
 }
 if(!inside||ug<.5)o=mix(o,mix(c,vec3(1.),.28+.3*black)*1.12,glow*.55);
-gl_FragColor=vec4(fogged(o,d*(1.-glow*.35)),1.);}` });
+gl_FragColor=vec4(fogged(o,d*(1.-glow*.35)),1.);
+#endif
+}` });
+    const mat = paint(0, marks), walls = paint(1, { transparent: true, depthWrite: false, depthFunc: THREE.GreaterDepth, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.EqualStencilFunc });       // city.js marks the pixels that buildings cover with 1
     for (const t of tiles.values()) {
       const g = buffer([['position', t.pos, 3], ['dir', t.dir, 2], ['tube', t.tube, 2], ['ids', t.ids, 3], ['kind', t.kind, 3]], t.ix), hx = (t.b[1] - t.b[0]) / 2, hz = (t.b[3] - t.b[2]) / 2;
       g.boundingSphere = new THREE.Sphere(new V3(t.b[0] + hx, 450, t.b[2] + hz), Math.hypot(hx, hz, 900) + 150); add(g, mat, 0).frustumCulled = true;
+      const top = new THREE.BufferGeometry(), n = SIDES + 1, ix = []; for (const k in g.attributes) top.setAttribute(k, g.attributes[k]); top.boundingSphere = g.boundingSphere;
+      for (let i = 0; i < t.ix.length; i += SIDES * 6) for (let k = 0, v = t.ix[i + 1]; k < SIDES / 2; k += 2) ix.push(v + k - n, v + k, v + k - n + 2, v + k, v + k + 2, v + k - n + 2);
+      top.setIndex(ix); const o = add(top, walls, 7.5); o.frustumCulled = true; above.push(o);
     }
   }
 
@@ -213,6 +240,6 @@ gl_FragColor=vec4(fogged(o,d*(1.-glow*.35)),1.);}` });
   return {
     D, T, U, scene, ground, chains, stations, addRiver, markList, addMark, onMark: f => heard.push(f), RAIL, clamp, mix,
     show(k, on) { if (k === 'streets') { streets.visible = on; U.streets.value = on ? 1 : 0; } },
-    update(under) { U.fogc.value.copy(DAY).lerp(CLAY, under); U.fog.value = mix(15000, 5200, under); }
+    update(under) { const on = under < .98 && U.show.value > .01; for (const o of above) o.visible = on; U.fogc.value.copy(DAY).lerp(CLAY, under); U.fog.value = mix(15000, 5200, under); }
   };
 })();

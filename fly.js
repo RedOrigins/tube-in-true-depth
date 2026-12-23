@@ -13,13 +13,13 @@ canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); $('load')
 const cam = new THREE.PerspectiveCamera(62, 1, .4, 90000);
 
 /* ---------- settings, remembered in this browser ---------- */
-const opt = { vex: 4, speed: 0, look: 1, names: true, streets: true, marks: true, far: true, solid: .75, invert: false };
+const opt = { vex: 4, speed: 0, look: 1, names: true, streets: true, marks: true, far: true, glow: .7, solid: .75, invert: false };
 try { const s = JSON.parse(localStorage.getItem('tube-depth') || '{}'); for (const k in opt) if (typeof s[k] === typeof opt[k]) opt[k] = s[k]; } catch (e) { /* defaults */ }
-opt.vex = clamp(opt.vex, 1, 8); opt.speed = clamp(opt.speed, -1, TOP); opt.look = clamp(opt.look, .3, 3); opt.solid = clamp(opt.solid, .1, 1);
+opt.vex = clamp(opt.vex, 1, 8); opt.speed = clamp(opt.speed, -1, TOP); opt.look = clamp(opt.look, .3, 3); opt.solid = clamp(opt.solid, .1, 1); opt.glow = clamp(opt.glow, 0, 1);
 function apply(save) {
   for (const k in opt) { const i = $('s-' + k); if (i.type === 'checkbox') i.checked = opt[k]; else i.value = opt[k]; }
   $('o-vex').textContent = '×' + opt.vex; $('o-speed').textContent = Math.round(CRUISE * 10 ** opt.speed) + ' m/s'; $('o-look').textContent = '×' + opt.look.toFixed(1);
-  TubeWorld.show('streets', opt.streets); TubeCity.opt.on = opt.marks; TubeCity.opt.far = opt.far; TubeCity.S.solid.value = opt.solid; $('o-solid').textContent = Math.round(opt.solid * 100) + '%';
+  TubeWorld.show('streets', opt.streets); TubeCity.opt.on = opt.marks; TubeCity.opt.far = opt.far; TubeCity.S.solid.value = opt.solid; TubeWorld.U.show.value = opt.glow; $('o-glow').textContent = Math.round(opt.glow * 100) + '%'; $('o-solid').textContent = Math.round(opt.solid * 100) + '%';
   if (save) try { localStorage.setItem('tube-depth', JSON.stringify(opt)); } catch (e) { /* private window */ }
 }
 for (const k in opt) $('s-' + k).addEventListener('input', e => { opt[k] = e.target.type === 'checkbox' ? e.target.checked : +e.target.value; apply(true); });
@@ -125,7 +125,7 @@ function lineAt(x, y, far) {                                         // nearest 
   const sub = selected && U.selA.value > .5;
   for (const c of chains) {
     if (Math.hypot(c.x - cam.position.x, c.z - cam.position.z) - c.R > far) continue;
-    const p = c.p, thick = .0021 * (sub && !c.ls.some(i => selected.includes(i)) ? .55 : 1); let ax, ay, az;
+    const p = c.p, thick = mix(.0032, .0021, under) * (sub && !c.ls.some(i => selected.includes(i)) ? .55 : 1); let ax, ay, az;
     for (let i = 0; i < p.length; i += 4) {
       const X = p[i], Y = p[i + 1] * vx, Z = p[i + 2], bx = m[0] * X + m[4] * Y + m[8] * Z + m[12], by = m[1] * X + m[5] * Y + m[9] * Z + m[13], bz = m[2] * X + m[6] * Y + m[10] * Z + m[14];
       if (i) {
