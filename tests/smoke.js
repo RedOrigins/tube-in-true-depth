@@ -19,5 +19,8 @@ const { chromium } = require('playwright'), path = require('path'), three = proc
   check('aiming names the right line', hits[1] / hits[0] < .05, `${hits[0] - hits[1]} of ${hits[0]}`);
   for (const name of ['Bank', 'Hampstead', 'Amersham']) { await p.evaluate(n => { TUBE_DEBUG.goToStation(TUBE_DEBUG.stations.find(s => s.name === n)); document.dispatchEvent(new MouseEvent('mousemove', { movementX: 3 })); }, name); await p.waitForFunction(() => !TUBE_DEBUG.glide, null, { timeout: 15000 }); await p.waitForTimeout(700); const got = await get(() => TUBE_DEBUG.aim && TUBE_DEBUG.aim.station && TUBE_DEBUG.aim.station.name); check('glide ends aimed at ' + name, got === name, got); }
   await p.waitForFunction(() => TubeCity.loaded, null, { timeout: 60000 }); check('all 8 city sections load', await get(() => TubeCity.done.length) === 8);
+  check('main-line tracks load', await get(() => TubeCity.rails && TubeCity.tiles.filter(t => t.kind === 'r').length > 20));
+  await get(() => { for (let i = 0; i < 60; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -120, cancelable: true })); });
+  const top = await get(() => document.getElementById('o-speed').textContent); check('scroll wheel reaches 9 km/s', parseInt(top.replace(/\D/g, '')) > 8900, top);
   check('no page or shader errors', !errors.length, errors[0]); await b.close(); process.exit(bad ? 1 : 0);
 })();

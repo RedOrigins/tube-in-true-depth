@@ -4,7 +4,7 @@ const { D, U, scene, ground, chains, stations, markList, RAIL, clamp, mix } = Tu
 const $ = i => document.getElementById(i), V3 = THREE.Vector3, stage = $('stage'), canvas = $('view');
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, touch = matchMedia('(hover:none)').matches;
-const CRUISE = 180, SPRINT = 4;                                     // metres a second: central London in about a minute
+const CRUISE = 180, SPRINT = 4, TOP = 1.7;                                     // metres a second: central London in about a minute
 
 let gl;
 try { gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
@@ -15,7 +15,7 @@ const cam = new THREE.PerspectiveCamera(62, 1, .4, 90000);
 /* ---------- settings, remembered in this browser ---------- */
 const opt = { vex: 4, speed: 0, look: 1, names: true, streets: true, marks: true, far: true, solid: .75, invert: false };
 try { const s = JSON.parse(localStorage.getItem('tube-depth') || '{}'); for (const k in opt) if (typeof s[k] === typeof opt[k]) opt[k] = s[k]; } catch (e) { /* defaults */ }
-opt.vex = clamp(opt.vex, 1, 8); opt.speed = clamp(opt.speed, -1, 1); opt.look = clamp(opt.look, .3, 3); opt.solid = clamp(opt.solid, .1, 1);
+opt.vex = clamp(opt.vex, 1, 8); opt.speed = clamp(opt.speed, -1, TOP); opt.look = clamp(opt.look, .3, 3); opt.solid = clamp(opt.solid, .1, 1);
 function apply(save) {
   for (const k in opt) { const i = $('s-' + k); if (i.type === 'checkbox') i.checked = opt[k]; else i.value = opt[k]; }
   $('o-vex').textContent = '×' + opt.vex; $('o-speed').textContent = Math.round(CRUISE * 10 ** opt.speed) + ' m/s'; $('o-look').textContent = '×' + opt.look.toFixed(1);
@@ -81,7 +81,7 @@ canvas.addEventListener('click', e => {
   if (touch || noLock) { const b = canvas.getBoundingClientRect(); act(look(e.clientX - b.left, e.clientY - b.top, touch ? 26 : 14)); } else { start(); lock(); }
 });
 document.addEventListener('pointerlockchange', () => { lockedAt = performance.now(); ptr.clear(); if (!locked()) keys.clear(); stage.classList.toggle('locked', locked()); hint(); });
-canvas.addEventListener('wheel', e => { e.preventDefault(); opt.speed = clamp(opt.speed - clamp(e.deltaY, -120, 120) / 120 * .07, -1, 1); apply(true); hint([['', `Flying speed ${Math.round(CRUISE * 10 ** opt.speed)} m/s`]], 1400); }, { passive: false });
+canvas.addEventListener('wheel', e => { e.preventDefault(); opt.speed = clamp(opt.speed - clamp(e.deltaY, -120, 120) / 120 * .08, -1, TOP); apply(true); hint([['', `Flying speed ${Math.round(CRUISE * 10 ** opt.speed)} m/s`]], 1400); }, { passive: false });
 for (const b of $('lift').children) { b.onpointerdown = e => { b.setPointerCapture(e.pointerId); keys.add(b.dataset.k); glide = null; start(); }; b.onpointerup = b.onpointercancel = () => keys.delete(b.dataset.k); }
 { const s = $('stick'), k = s.firstElementChild, set = e => { const b = s.getBoundingClientRect(), r = b.width / 2; let x = (e.clientX - b.left - r) / r, y = (e.clientY - b.top - r) / r; const l = Math.max(1, Math.hypot(x, y)); stick.x = x / l; stick.y = y / l; k.style.transform = `translate(${stick.x * 37}px,${stick.y * 37}px)`; };
   s.onpointerdown = e => { s.setPointerCapture(e.pointerId); set(e); glide = null; start(); }; s.onpointermove = e => { if (s.hasPointerCapture(e.pointerId)) set(e); }; s.onpointerup = s.onpointercancel = () => { stick.x = stick.y = 0; k.style.transform = ''; }; }

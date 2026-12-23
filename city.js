@@ -76,6 +76,43 @@ gl_FragColor=vec4(fogged(c,d),city*mix(solid,1.,smoothstep(edge*.4,edge*.8,d))*s
     for (const [s, r] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const a = ca + s * la, b = cb + r * lb, x = a * u - b * v, y = a * v + b * u; t.b[0] = Math.min(t.b[0], x); t.b[1] = Math.max(t.b[1], x); t.b[2] = Math.min(t.b[2], -y); t.b[3] = Math.max(t.b[3], -y); for (const z of [0, h]) { t.p.push(x, z, -y); t.g.push(gz, col); } }
     t.b[4] = Math.max(t.b[4], h); for (let i = 0; i < 4; i++) { const a = base + i * 2, b = base + (i + 1) % 4 * 2; t.ix.push(a, b, a + 1, b, b + 1, a + 1); } t.ix.push(base + 1, base + 3, base + 5, base + 1, base + 5, base + 7);
   }
+  /* ---- main-line railway tracks: a strip along every mapped line, resting on the ground or, beside the big stations, on a viaduct ----
+     Same widths, colours and see-through as the tracks inside the station models, so one runs on into the other. */
+  const TRACK = `uniform float vex,px;attribute vec4 at;attribute vec3 lv;varying vec3 rp;varying float s,u,side,thin;
+void main(){vec3 w=vec3(position.x,lv.x*vex+lv.y,position.z);float d=distance(w,cameraPosition),half0=abs(at.z),m=max(half0,.75*d/(px*projectionMatrix[1][1]*380.));thin=half0<1.4?min(1.,1.35/m):1.;if(half0>1.4)m=half0;w.xz+=at.xy*sign(at.z)*m;s=at.z;side=lv.z;u=at.w;rp=w-cameraPosition;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`;
+  const track = new THREE.ShaderMaterial({
+    uniforms: S, side: THREE.DoubleSide, transparent: true, extensions: { derivatives: true }, vertexShader: TRACK,
+    fragmentShader: `uniform float city,solid,edge;uniform vec3 tones[16];varying vec3 rp;varying float s,u,side,thin;${FOG}
+void main(){float d=length(rp);vec3 V=-rp/d,N=normalize(cross(dFdx(rp),dFdy(rp)));if(dot(N,V)<0.)N=-N;vec3 c=mix(tones[6],tones[15],step(1.36,abs(s))),pale=vec3(.80,.78,.74);
+if(side<.5){float f=fwidth(s)+1e-4,g=fwidth(u/.65)+1e-4,tie=(1.-smoothstep(.2,.2+g,abs(fract(u/.65)-.5)))*(1.-smoothstep(1.2,1.2+f,abs(s)))*(1.-smoothstep(.3,.8,g));c=mix(c,c*.8,tie);
+float r=(1.-smoothstep(.13-f*.5,.13+f*.5,abs(abs(s)-.75)))*min(1.,.26/f);c=mix(c,tones[8]*1.08,r);c=mix(c,pale,.45)*1.02;}
+else{c=tones[15];c*=.60+.52*max(dot(N,normalize(SUN)),0.);}
+gl_FragColor=vec4(fogged(c,d),city*mix(solid,1.,smoothstep(edge*.4,edge*.8,d))*thin*(1.-smoothstep(9000.,16000.,d)));}`
+  });
+  const bed = track.clone(); bed.uniforms = S; Object.assign(bed, { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 6 });       // shoulders give way to the tracks lying on them
+  async function rails() {
+    const R = window.RAILS, v = new Int32Array(bytes(R.b).buffer), parts = new Map(); let o = 0, t0 = performance.now();
+    const part = (kind, x, y) => { const k = kind + Math.floor(x / 4000) + ',' + Math.floor(y / 4000); let t = parts.get(k); if (!t) parts.set(k, t = { kind, p: [], a: [], l: [], ix: [], b: [1e9, -1e9, 1e9, -1e9] }); return t; };
+    const put = (t, q, half, z, h, side) => { t.p.push(q.x, 0, -q.y); t.a.push(q.nx, -q.ny, half, q.u); t.l.push(z, h, side); const b = t.b; b[0] = Math.min(b[0], q.x); b[1] = Math.max(b[1], q.x); b[2] = Math.min(b[2], -q.y); b[3] = Math.max(b[3], -q.y); return t.p.length / 3 - 1; };
+    const low = .4, quad = (t, a, b, c, d) => t.ix.push(a, b, c, b, d, c);
+    for (let i = 0; i < R.count; i++) {
+      const n = v[o++], q = []; for (let k = 0; k < n; k++, o += 5) q.push({ x: v[o] / 10, y: v[o + 1] / 10, z: v[o + 2] / 10, h: v[o + 3] / 10, g: v[o + 4] / 10, u: k && q[k - 1].u + Math.hypot(v[o] / 10 - q[k - 1].x, v[o + 1] / 10 - q[k - 1].y) });
+      q.forEach((p, k) => { const a = q[Math.max(0, k - 1)], b = q[Math.min(n - 1, k + 1)], l = Math.hypot(b.x - a.x, b.y - a.y) || 1; p.nx = -(b.y - a.y) / l; p.ny = (b.x - a.x) / l; });
+      for (let k = 1; k < n; k++) {
+        const a = q[k - 1], b = q[k], t = part('r', a.x, a.y), e = part('e', a.x, a.y); quad(t, put(t, a, -1.35, a.z, a.h, 0), put(t, a, 1.35, a.z, a.h, 0), put(t, b, -1.35, b.z, b.h, 0), put(t, b, 1.35, b.z, b.h, 0));
+        const foot = p => (p.z - p.g) * 4 + p.h > low ? [p.g, 0] : [p.z, p.h - low], high = Math.max((a.z - a.g) * 4 + a.h, (b.z - b.g) * 4 + b.h) > 1.6;
+        const wide = high ? 3.4 : 2.05;
+        for (const s of [-1, 1]) { quad(e, put(e, a, s * 1.36, a.z, a.h - .02, 0), put(e, a, s * wide, a.z, a.h - low, 0), put(e, b, s * 1.36, b.z, b.h - .02, 0), put(e, b, s * wide, b.z, b.h - low, 0)); if (high) quad(e, put(e, a, s * wide, a.z, a.h - low, 1), put(e, a, s * wide, ...foot(a), 1), put(e, b, s * wide, b.z, b.h - low, 1), put(e, b, s * wide, ...foot(b), 1)); }
+      }
+      if ((i & 31) === 0 && performance.now() - t0 > 9) { await pause(); t0 = performance.now(); }
+    }
+    for (const t of parts.values()) {
+      const geo = new THREE.BufferGeometry(), [x0, x1, z0, z1] = t.b, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, r = Math.hypot(x1 - x0, z1 - z0) / 2; geo.setAttribute('position', new THREE.Float32BufferAttribute(t.p, 3)); geo.setAttribute('at', new THREE.Float32BufferAttribute(t.a, 4)); geo.setAttribute('lv', new THREE.Float32BufferAttribute(t.l, 3)); geo.setIndex(t.ix);
+      geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 300, cz), Math.hypot(r, 900)); const m = new THREE.Mesh(geo, t.kind === 'e' ? bed : track); m.renderOrder = 5; scene.add(m); tiles.push({ m: [m], cx, cz, R: r, kind: t.kind }); if (performance.now() - t0 > 9) { await pause(); t0 = performance.now(); }
+    }
+    delete window.RAILS;
+  }
+  const fetchPart = name => new Promise(r => { const s = document.createElement('script'); s.src = `surface/${name}.js`; s.onload = s.onerror = r; document.head.append(s); });
   const pause = () => new Promise(r => setTimeout(r, 0));
 
   async function section(n) {
@@ -127,17 +164,18 @@ gl_FragColor=vec4(fogged(c,d),city*mix(solid,1.,smoothstep(edge*.4,edge*.8,d))*s
     const mids = { 1: [-3500, -2500], 2: [4500, -2500], 3: [-3500, 2000], 4: [4500, 2000], 5: [-17000, -9000], 6: [12000, -10000], 7: [-13000, 5000], 8: [6000, 7000] };
     for (const n of Object.keys(mids).map(Number).sort((a, b) => Math.hypot(mids[a][0] - x, mids[a][1] - z) - Math.hypot(mids[b][0] - x, mids[b][1] - z))) {
       if (window.TUBE_SECTIONS && !window.TUBE_SECTIONS.includes(n)) continue;
-      await new Promise(r => { const s = document.createElement('script'); s.src = `surface/s${n}.js`; s.onload = s.onerror = r; document.head.append(s); });
+      await fetchPart('s' + n);
       if (window.CITY && window.CITY[n]) { await section(n); done.push(n); } ready++;
+      if (ready === 1) { await fetchPart('rails'); if (window.RAILS) { await rails(); TubeCity.rails = true; } }
     }
     mid.t.needsUpdate = true; await pause(); wide.t.needsUpdate = true; TubeCity.loaded = true;
   }
   return {
-    load, tiles, done, loaded: false, range: matchMedia('(hover:none)').matches ? .55 : 1, opt, S,
+    load, tiles, done, loaded: false, rails: false, range: matchMedia('(hover:none)').matches ? .55 : 1, opt, S,
     update(cam, under, dt) {
       const want = opt.on ? 1 - under : 0; S.city.value += (want - S.city.value) * (1 - Math.exp(-dt * 5)); const show = S.city.value > .02, edge = S.edge.value = (opt.far ? 4600 : 5600) * TubeCity.range, trees = S.treeEdge.value = 7000 * TubeCity.range;
       for (const t of tiles) {
-        const flat = Math.hypot(t.cx - cam.position.x, t.cz - cam.position.z), v = show && (t.kind === 's' ? flat - t.R < edge : t.kind === 't' ? flat - t.R < trees : t.kind === 'f' ? opt.far && flat - t.R < 38000 && Math.hypot(flat, cam.position.y) + t.R > edge * .78 : flat - t.R < 38000);
+        const flat = Math.hypot(t.cx - cam.position.x, t.cz - cam.position.z), v = show && (t.kind === 's' ? flat - t.R < edge : t.kind === 't' ? flat - t.R < trees : t.kind === 'r' ? flat - t.R < 16000 : t.kind === 'e' ? flat - t.R < 2500 : t.kind === 'f' ? opt.far && flat - t.R < 38000 && Math.hypot(flat, cam.position.y) + t.R > edge * .78 : flat - t.R < 38000);
         for (const m of t.m) m.visible = v;
       }
     }

@@ -27,12 +27,13 @@ On a touchscreen: use the pad to move, drag to look, tap a station or tunnel.
 ## Files
 - `index.html`, `style.css`: page and interface
 - `world.js`: builds the scene (sky, ground, river, tunnels, stations) and its shaders
-- `city.js`: draws the city above ground from `surface/s1.js` to `s8.js`, one file per section of the map
+- `city.js`: draws the city above ground from `surface/s1.js` to `s8.js`, one file per section of the map, and main-line tracks from `surface/rails.js`
 - `fly.js`: flying, aiming, labels, maps, settings
 - `data.js`: generated data; do not edit by hand
 - `tools/elizabeth.py`: works out the Elizabeth line's tracks, stations and estimated depths
 - `tools/build_data.py`: regenerates `data.js` and cross-checks platform levels
 - `tools/fetch_overture.py`, `tools/surface.py`: download and build the city; landmarks are refined in `tools/sections/`
+- `tools/rails.py`: main-line tracks for the whole map, laid on the station models' decks and the Thames railway bridges (run it after changing a station's `join`)
 - `tests/smoke.js`: browser test, run with `node tests/smoke.js` (needs Playwright and Chromium)
 
 ## Rebuild the data
@@ -54,6 +55,7 @@ python3 tools/build_data.py london3d/data tube-time-machine/data/network.json da
 Then rebuild the city (one command per section, 1 to 8):
 ```bash
 python3 tools/surface.py 4 overture
+python3 tools/rails.py overture
 ```
 Needs Python 3.8+ with numpy, pyarrow, shapely 2.1+, pyproj and pillow.
 
