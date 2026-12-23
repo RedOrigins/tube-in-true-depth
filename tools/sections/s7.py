@@ -82,10 +82,10 @@ def bridges(c):
     for s in (19, 57, 95):
         for o in (-7.8, 7.8):
             p = c.curve(w.at(s + 1, o, 1.8), w.at(s + 37, o, 1.8), 8.6, .9, 8, gz=w.gz, n=10); c.hangers(p, 1.7, .4, 8, gz=w.gz)
-    for a, b, wd, gz, piers, col in (((-10558, -2765), (-10665.4, -2941.7), 11, 4, [50, 77, 113, 148.5, 183, 205], 8), ((-12890.5, -5529), (-12970.5, -5644), 10, 4, [22, 54, 86, 118], 7), ((-5696, -4639), (-5773.4, -4898.4), 17, 4, [31, 75, 119, 163, 207, 251], 7)):
-        w = Way(a, b, wd, gz)                                                                                                                                            # Kew and Fulham railway bridges: lattice girders
+    for a, b, wd, gz, piers, col in (((-10558, -2765), (-10665.4, -2941.7), 11, 4, [50, 77, 113, 148.5, 183, 205], 8), ((-12890.5, -5529), (-12970.5, -5644), 10, 4, [22, 54, 86, 118], 7), ((-5696, -4639), (-5773.4, -4898.4), 17, 12.3, [31, 75, 119, 163, 207, 251], 7)):
+        w = Way(a, b, wd, gz)                                                                                                                                            # Kew and Fulham railway bridges: lattice girders, at the height of the District line
         for s in piers:
-            for o in (-wd / 3, wd / 3): c.drum(*w.at(s, o), 2.1, -17, -1.2, 7, n=10, gz=gz)
+            for o in (-wd / 3, wd / 3): c.drum(*w.at(s, o), 2.1, -1 - gz * 4, -1.2, 7, n=10, gz=gz)
         for s0, s1 in zip(piers, piers[1:]):
             k = 4; d = (s1 - s0) / k
             for o in (-wd / 2 - .9, wd / 2 + .9):

@@ -67,7 +67,7 @@ def main(n, data):
     p = f'{HERE}/sections/s{n}.py'; cfg = runpy.run_path(p) if os.path.exists(p) else {}; builds = [cfg['build']] if 'build' in cfg else []
     for p in sorted(glob.glob(f'{HERE}/sections/s{n}_*.py')):                                  # big single subjects have files of their own, such as s1_euston.py
         more = runpy.run_path(p); builds += [more['build']] if 'build' in more else []
-        for k, new in (('PICK', dict), ('RECOLOR', dict), ('SKIP', list), ('LABELS', list)): old = cfg.get(k) or new(); cfg[k] = {**old, **more.get(k, {})} if new is dict else list(old) + list(more.get(k, []))
+        for k, new in (('PICK', dict), ('RECOLOR', dict), ('SKIP', list), ('LABELS', list), ('GRASS', list)): old = cfg.get(k) or new(); cfg[k] = {**old, **more.get(k, {})} if new is dict else list(old) + list(more.get(k, []))
     pick, skip, recolor, centre = cfg.get('PICK', {}), set(cfg.get('SKIP', [])), cfg.get('RECOLOR', {}), n <= 4; n_trees = cfg.get('TREES', 6000 if centre else 3500)
     min_area, single_area, single_h, track_m = (60, 700, 24, None) if centre else (250, 1800, 30, 700)            # outside the centre only what is near the track, large or tall
     tf = Transformer.from_crs(4326, 27700, always_xy=True)
@@ -86,15 +86,24 @@ def main(n, data):
 
     track = None
     if track_m:
-        ways = json.loads('[' + re.search(r'"ways":\[\n(.*?)\n?\],\n"', src, re.S).group(1) + ']'); track = shapely.union_all(shapely.buffer(np.array([shapely.LineString(np.array(w[2]).reshape(-1, 3)[:, :2]) for w in ways if len(w[2]) >= 6]), track_m, quad_segs=2)); shapely.prepare(track)
+        ways = json.loads('[' + re.search(r'"ways":\[\n(.*?)\n?\],\n"', src, re.S).group(1) + ']'); lines = np.array([shapely.LineString(np.array(w[2]).reshape(-1, 3)[:, :2]) for w in ways if len(w[2]) >= 6]); core = shapely.box(CENTRE[0], CENTRE[2], CENTRE[1], CENTRE[3])
+        def track(p, ids):                           # everything close to the track or the centre, then fewer and fewer, so the city thins out instead of ending at a line
+            out = np.zeros(len(p), bool); luck = np.array([zlib.crc32(i.encode()) // 7 % 100 for i in ids])
+            for far, share in ((0, 100), (300, 82), (600, 64), (900, 47), (1200, 32), (1500, 18), (1800, 8)): zone = shapely.union(shapely.union_all(shapely.buffer(lines, track_m + far * .6, quad_segs=2)), core.buffer(900 + far)); shapely.prepare(zone); out |= shapely.contains(zone, p) & (luck < share)
+            return out
 
     def load(name, every=False):
         """rows of this section with local geometry"""
         own = f'{data}/{name}_s{n}.pq'; t = pq.read_table(own if os.path.exists(own) and not every else f'{data}/{name}.pq')
         g = shapely.from_wkb(t['geometry'].to_numpy(zero_copy_only=False)); c = shapely.centroid(g); x, y = tf.transform(shapely.get_x(c), shapely.get_y(c)); x -= 530200; y -= 180400
         m = np.full(len(g), True) if every else (section_of(x, y) == n) & np.isfinite(ground(x, y)); t, g = t.filter(m), g[m]
-        return t.drop(['geometry']).to_pylist(), local(g)
+        g = local(g)
+        if name == 'bld' and not centre: b = shapely.bounds(g); m = np.isfinite(ground(b[:, 0], b[:, 1]) + ground(b[:, 0], b[:, 3]) + ground(b[:, 2], b[:, 1]) + ground(b[:, 2], b[:, 3])); t, g = t.filter(m), g[m]      # nothing hangs over the edge of the land
+        return t.drop(['geometry']).to_pylist(), g
 
+    tracks = shapely.STRtree([g for r, g in zip(*load('rail', every=True)) if r['class'] in ('standard_gauge', 'subway', 'light_rail') and not any('is_tunnel' in v['values'] for v in r['rail_flags'] or [])])
+    def along(g): k = tracks.query(g, predicate='intersects'); return shapely.length(shapely.intersection(tracks.geometries[k], g)).sum() if len(k) else 0        # metres of open track on it
+    tube = [np.array(w[2]).reshape(-1, 3) for w in json.loads('[' + re.search(r'"ways":\[\n(.*?)\n?\],\n"', src, re.S).group(1) + ']') if w[0] != 'U']; tube = [(shapely.LineString(p[:, :2]), p) for p in tube if len(p) > 1]
     solids = []                                     # (ring, holes, min height, height, roof, roof height, colour, ground z)
     title = lambda r: (r.get('names') or {}).get('primary') or ''
     seed = lambda s: zlib.crc32(s.encode())
@@ -125,7 +134,8 @@ def main(n, data):
             solids.append((ring, holes, lo, max(h, lo + .5), roof | far, rh, col, z))
 
     # --- landmarks first: detailed parts replace a building's outline when there are any
-    rows, geo = load('bld'); near = shapely.contains(track, shapely.centroid(geo)) if track_m else np.full(len(geo), True); used = set(); info = {}
+    W = list(zip(*load('water', every=True))); line = shapely.buffer(shapely.union_all([g for r, g in W if 'River Thames' in title(r) and 'LineString' in g.geom_type]), 5); thames = shapely.union_all([g for r, g in W if r['class'] == 'river' and 'Polygon' in g.geom_type and g.area > 3e4 and shapely.intersects(g, line)]); shapely.prepare(thames)
+    rows, geo = load('bld'); near = track(shapely.centroid(geo), [r['id'] for r in rows]) if track_m else np.full(len(geo), True); used = set(); info = {}
     for r in rows:
         f = pick.get(r['id'], pick.get(title(r)))
         if f is not None: info[r['id']] = f; used.update({r['id'], title(r)} & set(pick))
@@ -144,6 +154,8 @@ def main(n, data):
     low = {}
     for r, g, by in zip(rows, geo, near):
         if r['id'] in has or r['id'] in gone: continue
+        if r['id'] not in info and g.area < 1500 and thames.contains(g.centroid): put(g, .1, 3, 0, 0, 9, gz=1.5); continue                      # houseboats and pontoons, afloat
+        if r['id'] not in info and r.get('class') != 'train_station' and g.area > 150 and along(g) * 3.5 > g.area * .3: continue                                # railway arches: rails.py draws that viaduct, with the tracks on top
         f = info.get(r['id']); a = g.area; h = (f or {}).get('height') or height(r, a)
         if f is None and not by and a < 2500 and (h or 0) < single_h: continue
         if h is None: h = 6 + (seed(r['id']) % 40) / 10 + min(6, a / 250) if a < 4000 else 11
@@ -158,13 +170,17 @@ def main(n, data):
     if set(pick) - used: print('not found in this section:', sorted(set(pick) - used))
 
     # --- bridges over the Thames: real deck outlines, level with the banks
-    W = list(zip(*load('water', every=True))); line = shapely.buffer(shapely.union_all([g for r, g in W if 'River Thames' in title(r) and 'LineString' in g.geom_type]), 5); thames = shapely.union_all([g for r, g in W if r['class'] == 'river' and 'Polygon' in g.geom_type and g.area > 3e4 and shapely.intersects(g, line)]); n_bridge = 0
+    n_bridge = 0
     for r, g in zip(*load('infra')):
         nm = title(r); river = shapely.area(shapely.intersection(g, thames)) > g.area * .3
         if r['id'] in skip or nm in skip or r['class'] in ('pier', 'boardwalk') or 'Polygon' not in g.geom_type or g.area < (150 if centre else 400): continue
+        if not river and along(g) > max(12, .35 * shapely.length(g) / 2 - 5): continue                                 # rails.py builds its own viaducts under the railways
         c = np.concatenate([np.array(q.exterior.coords) for q in shapely.get_parts(shapely.segmentize(shapely.buffer(g, 40), 15) if river else g)]); c = c[~shapely.contains_xy(thames, c[:, 0], c[:, 1])]; z = ground(c[:, 0], c[:, 1]); z = z[np.isfinite(z)]
         if not len(z): continue
         z = max(float(np.percentile(z, 85)), 4) if river else float(z.max())                                       # deck level with the banks; a base above 0 keeps city.js from filling it down to the ground
+        if river:
+            over = [q[shapely.contains_xy(g, q[:, 0], q[:, 1])] for l, q in tube if l.intersects(g) and shapely.length(shapely.intersection(l, g)) > .5 * max(g.bounds[2] - g.bounds[0], g.bounds[3] - g.bounds[1])]; over = [q[:, 2].max() for q in over if len(q)]
+            if over: print('carries the Tube:', nm, 'deck', round(z, 1), 'line', round(max(over), 1)); z = max(z, float(max(over)) + .5)
         put(g, .1, 1.6, 0, 0, pick.get(nm, {}).get('color', 14), gz=z, far=32); n_bridge += river
         if river and '-v' in sys.argv: print('bridge', r['id'], nm, 'bounds', [round(v) for v in g.bounds], 'gz', round(z, 1))
     made = len(solids)
@@ -176,6 +192,7 @@ def main(n, data):
         for q in shapely.get_parts(shapely.simplify(g, tol)):
             if q.geom_type == 'Polygon' and q.area >= least: areas[kind].append([np.array(q.exterior.coords)[:-1]] + [np.array(i.coords)[:-1] for i in q.interiors if Polygon(i).area > least])
     least, tol = (900, 3) if centre else (12000, 10); parks = []
+    for q in cfg.get('GRASS', []): area(0, Polygon(q), 0, .5); parks.append(Polygon(q))
     for r, g in zip(*load('use')):
         if r['class'] in ('farmland', 'meadow', 'pitch') and centre is False and g.area < 40000: continue
         area(0, g, least, tol)
@@ -185,10 +202,16 @@ def main(n, data):
         if g.geom_type == 'Point': trees.append((g.x, g.y))
         elif r['class'] in ('wood', 'forest'): area(1, g, least, tol); woods.append(g)
         else: area(0, g, least, tol)
+    lines, canals = [], []                           # canals and small rivers are too narrow for the painted map: ribbons, [half width, x, y, x, y ...]
     for r, g in zip(*load('water')):
         nm = (r['names'] or {}).get('primary') or ''
-        if r['class'] in ('river', 'sea', 'ocean') and g.area > 3e4 or 'Polygon' not in g.geom_type: continue
-        area(2, g, least * .7, tol * .7)
+        if 'Line' in g.geom_type and (r['class'] == 'canal' or r['class'] == 'river' and (not centre or nm == 'Channelsea River')) and 'Tunnel' not in nm and nm not in ('River Fleet', 'River Effra', 'River Tyburn', 'River Westbourne', 'Falcon Brook', 'Black Ditch', 'Hackney Brook'): lines.append((g, 20 if nm == 'Barking Creek' else 6.5 if r['class'] == 'canal' else 8))
+        if 'Polygon' not in g.geom_type or shapely.intersection(g, thames).area > g.area * .5: continue
+        area(2, g, 600 if centre else 2500, 2 if centre else 3)
+    pools = shapely.union_all([Polygon(q[0], q[1:]).buffer(0) for q in areas[2]] + [thames.buffer(5)]) if centre else shapely.union_all([Polygon(q[0], q[1:]).buffer(0).buffer(-14).buffer(16) for q in areas[2]] + [thames.buffer(5)])
+    for g, w in lines:
+        for q in shapely.get_parts(shapely.simplify(shapely.difference(g, pools), 2)):
+            if q.length > 30: canals.append([w] + [round(float(v)) for v in np.array(q.coords)[:, :2].ravel()])
     rng = np.random.default_rng(n); trees = np.array(trees).reshape(-1, 2)
     if len(trees) > n_trees * .6: trees = trees[rng.choice(len(trees), int(n_trees * .6), replace=False)]
     want = n_trees - len(trees); green = [(g, g.area ** .8 * (3 if w else 1)) for w, L in ((0, parks), (1, woods)) for g in L if g.area > 3000]; tot = sum(a for _, a in green) or 1
@@ -199,7 +222,7 @@ def main(n, data):
         extra = np.concatenate(extra); trees = np.concatenate([trees, extra[rng.permutation(len(extra))[:want]]])
     trees = trees[np.isfinite(ground(trees[:, 0], trees[:, 1]))] if len(trees) else trees
     if len(trees):                                   # none in water, on a building or inside a stadium
-        solid = [Polygon(q[0]) for q in solids if len(q[0]) > 2 and q[2] < 3]; wet = [Polygon(v[0], v[1:]) for v in areas[2]] + list(shapely.get_parts(thames)); tr = shapely.STRtree(solid + wet); trees = np.delete(trees, np.unique(tr.query(shapely.points(trees), predicate='intersects')[0]), axis=0)
+        solid = [Polygon(q[0]) for q in solids if len(q[0]) > 2 and q[2] < 3]; wet = [Polygon(v[0], v[1:]) for v in areas[2]] + list(shapely.get_parts(shapely.buffer(thames, 7))); tr = shapely.STRtree(solid + wet); trees = np.delete(trees, np.unique(tr.query(shapely.points(trees), predicate='intersects')[0]), axis=0)
 
     # --- stretches of the Thames that the page's own river mesh lacks
     river = [[], []]
@@ -218,7 +241,7 @@ def main(n, data):
         for q in rings:
             q = np.clip(np.round((q - o) * 5), -32767, 32767).astype('<i2'); b += struct.pack('<H', len(q)) + q.tobytes()
     enc = lambda v: base64.b64encode(bytes(v)).decode()
-    out = dict(name=NAMES[n], solids=enc(b), count=len(solids), river=river, areas={k: [[[round(float(c)) for c in q.ravel()] for q in a] for a in v] for k, v in areas.items()}, labels=cfg.get('LABELS', []), trees=enc(np.round(trees).astype('<i4').tobytes()))
+    out = dict(name=NAMES[n], solids=enc(b), count=len(solids), river=river, canals=canals, areas={k: [[[round(float(c)) for c in q.ravel()] for q in a] for a in v] for k, v in areas.items()}, labels=cfg.get('LABELS', []), trees=enc(np.round(trees).astype('<i4').tobytes()))
     path = f'{ROOT}/surface/s{n}.js'; open(path, 'w').write(f'(window.CITY=window.CITY||{{}})[{n}]=' + json.dumps(out, separators=(',', ':')) + ';\n')
     print(f'section {n} {NAMES[n]}: {n_build} buildings, {n_bridge} bridge decks, {len(solids) - made} hand-made solids, areas {[len(v) for v in areas.values()]}, trees {len(trees)}, {os.path.getsize(path) / 1e3:.0f} kB')
 

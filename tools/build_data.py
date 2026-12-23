@@ -4,8 +4,9 @@ usage: python3 -I build_data.py <london3d/data dir> <tube-time-machine/data/netw
 
 Coordinates are metres east/north of OSGB 530200,180400; heights are metres above sea level (Ordnance Datum Newlyn).
 """
-import base64, json, math, sys
+import base64, heapq, json, math, os, sys
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import terrain
 
 src, check, out = sys.argv[1:4]
 load = lambda f: json.load(open(f))
@@ -40,6 +41,40 @@ def rdp(P, tol):
 ways = []
 for w in net['ways']:
     ways.append([w['cls'], sorted(LN.index(l) for l in w['lines']), [round(c, 1) for p in rdp(w['pts'], .15) for c in p]])
+# open-air track in the source dips into valleys that it really crosses on viaducts: hold it up so it never falls faster than 1 in 40
+at, idx, link, hold = {}, [], {}, set()
+for w in ways:
+    p = w[2]; ids = []
+    for i in range(0, len(p), 3): k = (round(p[i] / 3), round(p[i + 1] / 3), round(p[i + 2] / 4)); ids.append(at.setdefault(k, len(at)) if i in (0, len(p) - 3) else at.setdefault((id(w), i), len(at)))
+    idx.append(ids)
+    if w[0] == 'U': hold |= {ids[0], ids[-1]}
+lev = {}
+for w, ids in zip(ways, idx):
+    if w[0] == 'U' or 'Elizabeth' in [LN[l] for l in w[1]]: continue
+    for i, k in enumerate(ids): lev[k] = max(lev.get(k, -99), w[2][3 * i + 2])
+    for i, (a, b) in enumerate(zip(ids, ids[1:])): d = math.dist(w[2][3 * i:3 * i + 2], w[2][3 * i + 3:3 * i + 5]); link.setdefault(a, []).append((b, d)); link.setdefault(b, []).append((a, d))
+def spread(start, step, better):
+    best = dict(start); todo = [(-v if better > 0 else v, k) for k, v in best.items()]; heapq.heapify(todo)
+    while todo:
+        v, k = heapq.heappop(todo); v = -v if better > 0 else v
+        if v != best[k]: continue
+        for j, d in link.get(k, []):
+            n = v + step * d
+            if (n - best.get(j, -1e9 if better > 0 else 1e9)) * better > 1e-6: best[j] = n; heapq.heappush(todo, (-n if better > 0 else n, j))
+    return best
+if extra and extra.get('thames'):                  # over the river: level with the decks that surface.py draws
+    import shapely; W = shapely.union_all([shapely.Polygon(q).buffer(0) for q in extra['thames']]); shapely.prepare(W)
+    for w, ids in zip(ways, idx):
+        if w[0] == 'U' or 'Elizabeth' in [LN[l] for l in w[1]]: continue
+        on = {k for i, (a, b) in enumerate(zip(ids, ids[1:])) if W.intersects(shapely.LineString([w[2][3 * i:3 * i + 2], w[2][3 * i + 3:3 * i + 5]])) for k in (a, b)}; top = max([3.6] + [lev[k] for k in on])
+        for k in on: lev[k] = top
+raised, room, most = spread(lev, -.025, 1), spread({k: 0. for k in hold if k in lev}, .02, -1), []
+for w, ids in zip(ways, idx):
+    if w[0] == 'U' or 'Elizabeth' in [LN[l] for l in w[1]]: continue
+    for i, k in enumerate(ids):
+        up = min(raised[k] - w[2][3 * i + 2], room.get(k, 99))
+        if up > .1: most.append((round(up, 1), round(w[2][3 * i]), round(w[2][3 * i + 1]), LN[w[1][0]])); w[2][3 * i + 2] = round(w[2][3 * i + 2] + up, 1)
+print('open-air track held up over valleys:', len(most), 'points, most', sorted(most)[::-1][:12])
 end = lambda i, e: tuple(round(c) for c in (ways[i][2][:2] if e == 0 else ways[i][2][-3:-1]))
 chains = [[i + 1] for i in range(len(ways))]       # signed, 1-based; negative = reversed
 tail = lambda c, e: end(abs(c[e]) - 1, 0 if (c[e] > 0) == (e == 0) else -1)
@@ -75,28 +110,35 @@ print(f"platform levels compared {len(d)}: within 0.2 m {sum(x[0] < .2 for x in 
 print(f"platforms deeper than 10 m {len(deep)}: within 0.2 m {sum(x[0] < .2 for x in deep)}; others {[x[:3] for x in deep if x[0] >= .2]}")
 
 # ---- terrain, kept only near the track
-T = load(src + '/terrain.json'); A = np.fromfile(src + '/terrain.bin', '<i2').reshape(T['h'], T['w'])
+T = load(src + '/terrain.json'); A = np.fromfile(src + '/terrain.bin', '<i2').reshape(T['h'], T['w']); print('false pits filled:', int(terrain.mend(A).sum()), 'cells')
 if extra:
     P = np.array(extra['terrain']); L, Rt = max(0, -int(P[:, 0].min())), max(0, int(P[:, 0].max()) - T['w'] + 1); Up, Dn = max(0, -int(P[:, 1].min())), max(0, int(P[:, 1].max()) - T['h'] + 1)
     A = np.pad(A, ((Up, Dn), (L, Rt)), constant_values=-32768); A[P[:, 1] + Up, P[:, 0] + L] = P[:, 2]; T['w'] += L + Rt; T['h'] += Up + Dn; T['xll'] -= L * 100; T['yll'] -= Dn * 100
 ox, oy = T['origin_osgb']; X = T['xll'] + np.arange(T['w']) * 100 + 25 - ox; Y = T['yll'] + T['h'] * 100 - np.arange(T['h']) * 100 - 25 - oy
+terrain.level(A, X, Y, (11790, -14), (13290, 25), 160, 330)                  # City Airport's runway
+terrain.level(A, X, Y, (-625, 9635), (-625, 9635), 210, 560)        # Alexandra Palace: its terrace is lost on the 100 m grid, and the stretched slope would swallow half the building
 near = np.zeros(A.shape, bool); R = MASK_KM * 1000; k = int(R // 100)
 gy, gx = np.mgrid[-k:k + 1, -k:k + 1]; disc = gx ** 2 + gy ** 2 <= k * k
 for i, j in {(int((Y[0] - w[2][n + 1]) // 100), int((w[2][n] - X[0]) // 100)) for w in ways for n in range(0, len(w[2]), 3)}:
     a, b, c, e = max(i - k, 0), min(i + k + 1, T['h']), max(j - k, 0), min(j + k + 1, T['w'])
     near[a:b, c:e] |= disc[a - i + k:b - i + k, c - j + k:e - j + k]
-rows, cols = np.where(near.any(1))[0], np.where(near.any(0))[0]; r0, r1, c0, c1 = rows[0], rows[-1] + 1, cols[0], cols[-1] + 1
+near = terrain.fill_holes(terrain.close(near, 13)); rows, cols = np.where(near.any(1))[0], np.where(near.any(0))[0]; r0, r1, c0, c1 = rows[0], rows[-1] + 1, cols[0], cols[-1] + 1
 near &= A > -32768; G = np.where(near, A, -32768)[r0:r1, c0:c1]
 ok = lambda x, y: 0 <= (i := int((Y[0] - y) // 100)) < T['h'] and 0 <= (j := int((x - X[0]) // 100)) < T['w'] and near[i, j]
 
 # ---- river and main roads
 th = water['polys']['thames']; V = np.array(th['v']).reshape(-1, 3); tri = np.array(th['i']).reshape(-1, 3)
+main = None
+if extra and extra.get('thames'):                  # only the Thames itself: its creeks are painted on the ground, which is higher than the river
+    import shapely; main = shapely.union_all([shapely.Polygon(q).buffer(0) for q in extra['thames']]).buffer(12); shapely.prepare(main); core = main.buffer(-14); shapely.prepare(core); tri = [t for t, a in zip(tri, shapely.contains_xy(main, V[tri, 0].mean(1), V[tri, 1].mean(1))) if a]
 tri = [t for t in tri if all(ok(*V[i][:2]) for i in t)]; used = sorted({int(i) for t in tri for i in t}); new = {u: i for i, u in enumerate(used)}
 river = [[round(float(c), 1) if n == 2 else round(c) for u in used for n, c in enumerate(V[u])], [new[int(i)] for t in tri for i in t]]
 C, O = roads['major']['c'], roads['major']['o']; streets = []
 for i, e in zip(O, O[1:] + [len(C) // 2]):
     cur = []
-    for p in [C[2 * j:2 * j + 2] for j in range(i, e)] + [None]:
+    pts = [C[2 * j:2 * j + 2] for j in range(i, e)]
+    if main is not None and len(pts) > 1 and (l := shapely.LineString(pts)).intersects(core): pts = [p for q in shapely.get_parts(l.difference(core)) if q.length > 25 for p in [list(c) for c in q.coords] + [None]]        # tunnels and ferries: no road on the water
+    for p in pts + [None]:
         if p and ok(*p): cur.append(p)
         else:
             if len(cur) > 1: streets.append([round(c) for q in rdp(cur, 12) for c in q])

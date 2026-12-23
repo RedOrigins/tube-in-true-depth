@@ -7,9 +7,12 @@ PICK = {
 SKIP = ['The Shard', 'London Eye', 'The O2', 'Tower Bridge North Tower', 'Tower Bridge South Tower', '6f7179cf-0ec4-48af-a4d7-d5e997ed474e', 'Southern Gate', 'Northern Gate', "Bridgemaster's Dining Room",
         # plain bridge decks, laid again below with their own piers and arches
         'Lambeth Bridge', 'Westminster Bridge', 'Hungerford Bridge', 'Golden Jubilee Bridge', 'Waterloo Bridge', 'Southwark Bridge', 'Millennium Bridge', 'c0f8b729-d9a8-3984-90a0-43169b791bf7',
-        'Blackfriars Bridge', 'Blackfriars Railway Bridge', 'Tower Bridge', 'London Bridge', 'Cannon Street Railway Bridge']
-LABELS = [['Tower Bridge', 3473, -135, 66], ['The Shard', 2703, -272, 312], ['London Eye', 404, -457, 138], ['Big Ben', 72, -759, 98], ['The O2', 8933, -276, 102],
+        'Blackfriars Bridge', 'Blackfriars Railway Bridge', 'Tower Bridge', 'London Bridge', 'Cannon Street Railway Bridge', 'London Blackfriars Railway Station', 'Blackfriars Station']
+LABELS = [['Blackfriars station', 1524, 290, 28], ['Tower Bridge', 3473, -135, 66], ['The Shard', 2703, -272, 312], ['London Eye', 404, -457, 138], ['Big Ben', 72, -759, 98], ['The O2', 8933, -276, 102],
           ['Tate Modern', 1803, 87, 101], ['HMS Belfast', 3059, -29, 40], ['Tower of London', 3416, 148, 38], ['One Canada Square', 7350, -96, 238]]
+
+
+RAIL = 4                                               # base of the railway bridges, the same as rails.py gives their tracks
 
 
 class Line:
@@ -102,7 +105,7 @@ def dome(c):
 
 
 def hungerford(c):
-    l = Line(c, (523.2, -223.9), (210.3, -71.7), 1.8); L = l.L; l.box(L / 2, 0, L, 22, -1.2, 1, 5)
+    l = Line(c, (523.2, -223.9), (210.3, -71.7), RAIL); L = l.L; l.box(L / 2, 0, L, 22, -1.2, 1, 5)
     for v in (-10.6, 10.6):                                                                                                                  # lattice girders of the railway
         l.box(L / 2, v, L, .9, 5, 5.8, 8); n = 28
         for i in range(n): l.beam((L * i / n, v, 1), (L * (i + 1) / n, v, 5.2) if i % 2 == 0 else (L * i / n, v, 5.2), .5, 8); l.beam((L * i / n, v, 5.2), (L * (i + 1) / n, v, 1), .5, 8)
@@ -126,14 +129,28 @@ def millennium(c):
         for i in range(1, 40): u = i * l.L / 40; l.beam((u, s * 1.9, .2), (u, s * 5, .8), .3, 8)
 
 
+def blackfriars(c):
+    """the station that stands on the railway bridge: platforms, glass sides and a roof of solar panels, with an entrance on each bank"""
+    l = Line(c, (1525.5, 157), (1523.5, 425), RAIL); L = l.L
+    for v in (-13.6, 0, 13.6): l.box(L / 2, v, L - 8, 6.2 if v else 5, 1.7, 2.9, 5)
+    for i in range(23):
+        u = (i + .5) * L / 23
+        for v in (-15.8, 0, 15.8): l.box(u, v, .5, .5, 1.3, 8.4, 8)
+    for v in (-16.4, 16.4): l.box(L / 2, v, L, .3, 3.4, 8.2, 3)
+    l.box(L / 2, 0, L, 35, 8.5, 9.3, 9)
+    for i in range(23): u = (i + .5) * L / 23; [l.box(u, v, 9.6, 15.4, 9.4, 10.2, 4) for v in (-8.4, 8.4)]
+    c.box(1540, 137, 48, 30, 0, 22, 3, -3); c.box(1540, 137, 50, 32, 22.1, 23.2, 9, -3); c.box(1523, 468, 54, 72, 0, 25, 3, -3); c.box(1523, 468, 56, 74, 25.1, 26.3, 9, -3)
+
+
 def build(c):
+    blackfriars(c)
     tower_bridge(c); shard(c); eye(c); dome(c); hungerford(c); millennium(c)
     for w, d in ((13.9, 7.2), (7.2, 13.9)): c.box(71.7, -759.2, w, d, 51.4, 58.6, 9, -6)                                                     # Big Ben's four clock faces
     arched(c, (79.2, -1423.7), (316.1, -1455.2), .6, 18, 5, 10)
     arched(c, (140.2, -735.4), (389.9, -740.3), 2.1, 26, 7, 13)
     arched(c, (696, -59.7), (474.8, 315.2), 7.1, 25, 5, 9, 5, 45, 8, False)
     arched(c, (1444.2, 437.2), (1449.3, 142.6), 1.3, 32, 5, 10, 14, 10)
-    arched(c, (1530, 451.6), (1531, 152.7), 1, 30, 5, 8, 10, 10)
+    arched(c, (1530, 451.6), (1531, 152.7), RAIL, 34, 5, 8, 10, 10)
     arched(c, (2124.6, 86), (2202.1, 317.8), 1, 17, 5, 13, 14, 8)
     arched(c, (2637.7, 258.7), (2584.1, -17), 6.1, 32, 3, 5, 5, 22, 9, False)
-    arched(c, (2357.5, 254.1), (2295.3, 26.3), 1.9, 32, 5, 5, 5, 10, 3)
+    arched(c, (2357.5, 254.1), (2295.3, 26.3), RAIL, 32, 5, 5, 5, 10, 3)

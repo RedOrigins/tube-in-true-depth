@@ -19,7 +19,7 @@ def ground(x, y):
     q = np.array([H[j, i], H[j, i + 1], H[j + 1, i], H[j + 1, i + 1]], float); return np.where(q.min(0) > -32768, ((q[0] * (1 - u) + q[1] * u) * (1 - v) + (q[2] * (1 - u) + q[3] * u) * v) / 10, np.nan)
 
 # ---- every track as a chain of points; points at the same spot are one node, so junctions stay joined
-key, X, B, lines = {}, [], [], []
+key, X, B, lines, hidden = {}, [], [], [], []
 def node(p):
     k = (round(p[0] * 20), round(p[1] * 20))
     if k not in key: key[k] = len(X); X.append(p); B.append(True)
@@ -36,11 +36,36 @@ for r in pq.read_table(data + '/rail.pq').to_pylist():
         m = (at[i] + at[i + 1]) / 2
         if inside('is_tunnel', m):
             if len(cur) > 1: lines.append(cur)
-            cur = [ids[i + 1]]; continue
+            hidden.append((ids[i], ids[i + 1], len(hidden) and hidden[-1][1] == ids[i])); B[ids[i]] = B[ids[i + 1]] = False; cur = [ids[i + 1]]; continue
         if not inside('is_bridge', m): B[ids[i]] = B[ids[i + 1]] = False
         cur.append(ids[i + 1])
     if len(cur) > 1: lines.append(cur)
-X = np.array(X); B = np.array(B); E = np.array([(a, b) for l in lines for a, b in zip(l, l[1:]) if a != b]); g0 = ground(X[:, 0], X[:, 1]); land = np.isfinite(g0)
+# tracks in tunnel are left out, except where they only duck under a road or a building for up to 200 m
+COVER, near, run = 100, collections.defaultdict(list), {}; X = np.array(X); B = np.array(B); Q = [(0., i) for i in {i for l in lines for i in l}]; heapq.heapify(Q)
+for a, b, _ in hidden: d = float(np.hypot(*(X[a] - X[b]))); near[a].append((b, d)); near[b].append((a, d))
+while Q:
+    d, i = heapq.heappop(Q)
+    if i in run: continue
+    run[i] = d
+    for j, l in near[i]:
+        if j not in run: heapq.heappush(Q, (d + l, j))
+group = {}
+for i in near:                                                                                  # a tunnel counts as one piece, however many bits it is mapped in
+    if i in group: continue
+    todo, seen = [i], {i}
+    while todo:
+        for j, _ in near[todo.pop()]:
+            if j not in seen and run.get(j, 1e9) > 0: seen.add(j); todo.append(j)
+    deep = max(run.get(j, 1e9) for j in seen)
+    for j in seen: group[j] = max(deep, group.get(j, 0)) if run.get(j, 1e9) > 0 else 0
+kept = 0
+for a, b, joined in hidden:
+    if max(group[a], group[b]) > COVER or a == b: continue
+    kept += 1
+    if joined and lines and lines[-1][-1] == a: lines[-1].append(b)
+    else: lines.append([a, b])
+print(kept, 'of', len(hidden), 'covered bits of track kept')
+E = np.array([(a, b) for l in lines for a, b in zip(l, l[1:]) if a != b]); g0 = ground(X[:, 0], X[:, 1]); land = np.isfinite(g0)
 
 # ---- level: the ground, smoothed along the track; bridges span straight from bank to bank
 z = np.where(land, g0, 0.); ok = land.astype(float); n = len(X)
@@ -102,7 +127,7 @@ for name, J in joins:
 # ---- leave out open water without a bridge and anything off the map's ground; then thin out and write
 drop |= ~land | (wet & ~crossing)
 def thin(ids):
-    A = np.column_stack([X[ids], z[ids] * 4, h[ids]]); keep = {0, len(ids) - 1}; todo = [(0, len(ids) - 1)]
+    A = np.column_stack([X[ids], z[ids] * 4, h[ids]]); turn = [k for i in range(len(ids) - 1) if bare[ids[i]] != bare[ids[i + 1]] for k in (i, i + 1)]; stop = sorted({0, len(ids) - 1, *turn}); keep = set(stop); todo = list(zip(stop, stop[1:]))       # where a wall ends at a bridge is always kept
     while todo:
         a, b = todo.pop()
         if b - a < 2: continue
@@ -121,5 +146,18 @@ for l in lines:
             cur = []
         else: cur = cur or [a]; cur.append(b)
 for t in extra: count += 1; out += np.array([len(t)], '<i4').tobytes(); out += np.round(np.column_stack([t, t[:, 2] + t[:, 3] / 4]) * 10).astype('<i4').tobytes()
-open(ROOT + '/surface/rails.js', 'w').write('window.RAILS=' + json.dumps(dict(count=count, b=base64.b64encode(bytes(out)).decode())) + ';\n')
+# ---- Tube lines in the open: a brick viaduct under every stretch that stands clear of the ground
+src = open(ROOT + '/data.js').read(); LN = [l[0] for l in json.loads(re.search(r'"lines":(\[\[.*?\]\]),?\n', src).group(1))]; walls, tube = bytearray(), 0
+for cls, ls, p in json.loads('[' + re.search(r'"ways":\[\n(.*?)\n?\],\n"', src, re.S).group(1) + ']'):
+    p = np.array(p).reshape(-1, 3)
+    if cls == 'U' or len(p) < 2 or 'Elizabeth' in [LN[l] for l in ls]: continue
+    s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p[:, :2], axis=0).T))]); t = np.union1d(s, np.arange(0, s[-1], 35.)); q = np.column_stack([np.interp(t, s, p[:, k]) for k in range(3)]); g = ground(q[:, 0], q[:, 1]); up = np.isfinite(g) & (q[:, 2] * 4 + 3.6 - g * 4 > 1); over = shapely.contains_xy(thames, q[:, 0], q[:, 1]); foot = np.where(over, q[:, 2] + .7, g); i = 0
+    while i < len(q):
+        j = i
+        while j < len(q) and up[j]: j += 1
+        a, b = max(0, i - 1), min(len(q), j + 1)
+        if j > i and b - a > 1: k = [m for m in range(a, b) if np.isfinite(foot[m])]; tube += 1; walls += np.array([len(k)], '<i4').tobytes(); walls += np.round(np.column_stack([q[k], np.full(len(k), 3.6), foot[k]]) * 10).astype('<i4').tobytes()
+        i = j + 1
+print(tube, 'stretches of viaduct under the Tube,', len(walls) // 1000, 'kB'); out += walls
+open(ROOT + '/surface/rails.js', 'w').write('window.RAILS=' + json.dumps(dict(tube=tube, count=count, b=base64.b64encode(bytes(out)).decode())) + ';\n')
 print(count, 'tracks', round(km), 'km', os.path.getsize(ROOT + '/surface/rails.js') // 1000, 'kB')

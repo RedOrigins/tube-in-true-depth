@@ -32,6 +32,7 @@ On a touchscreen: use the pad to move, drag to look, tap a station or tunnel.
 - `data.js`: generated data; do not edit by hand
 - `tools/elizabeth.py`: works out the Elizabeth line's tracks, stations and estimated depths
 - `tools/build_data.py`: regenerates `data.js` and cross-checks platform levels
+- `tools/terrain.py`: repairs the ground grid: false pits, holes in the land, level sites
 - `tools/fetch_overture.py`, `tools/surface.py`: download and build the city; landmarks are refined in `tools/sections/`
 - `tools/rails.py`: main-line tracks for the whole map, laid on the station models' decks and the Thames railway bridges (run it after changing a station's `join`)
 - `tests/smoke.js`: browser test, run with `node tests/smoke.js` (needs Playwright and Chromium)
@@ -65,6 +66,7 @@ Needs Python 3.8+ with numpy, pyarrow, shapely 2.1+, pyproj and pillow.
 - **Pinned to the ground:** open-air and shallow stations, which can sit a few metres off TfL's figure.
 - **City:** real building outlines from Overture Maps, true to scale while the ground follows the height stretch. Where no height is recorded it is estimated, and small neighbours are merged into blocks. Colours and windows are invented, and some landmarks and bridge details are drawn by hand.
 - **Drawn:** linings and lights. Distant tunnels are thickened so they stay visible.
+- **Viaducts:** where the source lets open-air track dip into a valley or a river, it is held up at 1 in 40 or less and drawn on brick arches; those heights are estimates.
 - **Elizabeth line:** track positions are mapped, but depths are published estimates (sources in `tools/elizabeth.py`), joined by straight slopes to each tunnel mouth.
 - **Missing:** DLR, Overground and trams.
 

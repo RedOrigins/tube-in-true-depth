@@ -65,7 +65,7 @@ float grid(vec2 p,float w){vec2 f=fwidth(p)+1e-5,g=abs(fract(p-.5)-.5)/f;return 
 void main(){float d=distance(wp,cameraPosition);vec3 N=normalize(n);bool above=dot(N,cameraPosition-wp)>0.;
 float g=max(grid(wp.xz/100.,.1)*.3,grid(wp.xz/500.,.5)*.6)*streets,l=dot(N,normalize(SUN));
 vec3 c;float a;
-if(above){c=mix(vec3(.55,.46,.33),vec3(1.,.90,.66),clamp(l*1.15,0.,1.));c=mix(c,vec3(.98,.95,.84),smoothstep(60.,150.,wp.y*.25)*.4);vec2 q=(wp.xz-landBr.xy)/landBr.zw;vec3 land=(q.x>0.&&q.y>0.&&q.x<1.&&q.y<1.)?texture2D(landB,q).rgb:texture2D(landA,(wp.xz-landAr.xy)/landAr.zw).rgb;float lit=.62+.45*clamp(l*1.15,0.,1.);
+if(above||under<.5){c=mix(vec3(.55,.46,.33),vec3(1.,.90,.66),clamp(l*1.15,0.,1.));c=mix(c,vec3(.98,.95,.84),smoothstep(60.,150.,wp.y*.25)*.4);vec2 q=(wp.xz-landBr.xy)/landBr.zw;vec3 land=(q.x>0.&&q.y>0.&&q.x<1.&&q.y<1.)?texture2D(landB,q).rgb:texture2D(landA,(wp.xz-landAr.xy)/landAr.zw).rgb;float lit=.62+.45*clamp(l*1.15,0.,1.);
  c=mix(c,vec3(.64,.72,.40)*lit,land.r*.9);c=mix(c,vec3(.44,.56,.29)*lit,land.g*.95);c=mix(c,vec3(.30,.60,.76),land.b);
  c=mix(c,vec3(.42,.33,.2),g*(1.-land.b));a=mix(.30,.62,g);a=mix(a,.62,max(land.r*.5,max(land.g,land.b)));
  float s=pow(1.-abs(dot(N,normalize(cameraPosition-wp))),3.);a=mix(a,.75,s*.55);}
@@ -86,7 +86,7 @@ gl_FragColor=vec4(fogged(c,d),a*smoothstep(1.,25.,d));}` }), 1);
   }
 
   /* ---- the Thames ---- */
-  let addRiver;
+  let addRiver, addCanals;
   {
     const p = D.river[0].map((v, i) => i % 3 === 2 ? 0 : v), out = []; for (let i = 0; i < p.length; i += 3) out.push(p[i], D.river[0][i + 2] + 1.5, -p[i + 1]);
     const water = new THREE.ShaderMaterial({
@@ -104,6 +104,22 @@ a*=1.-.85*show*(1.-under);
 #endif
 gl_FragColor=vec4(fogged(c,d),a*smoothstep(2.,30.,d));}` });
     addRiver = (o, ix) => cover(buffer([['position', o, 3]], ix), water, 2); addRiver(out, D.river[1]);
+  }
+
+  /* ---- canals and small rivers: ribbons [half width, x, y, x, y ...] laid on the ground ---- */
+  {
+    const blue = new THREE.ShaderMaterial({
+      uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      vertexShader: 'uniform float vex;varying vec3 wp;void main(){wp=vec3(position.x,position.y*vex,position.z);gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}',
+      fragmentShader: `uniform float under;varying vec3 wp;${FOG}void main(){float d=distance(wp,cameraPosition);gl_FragColor=vec4(fogged(mix(vec3(.30,.60,.76),vec3(.10,.17,.22),under),d),.9*smoothstep(2.,40.,d)*(1.-smoothstep(9000.,16000.,d)));}` });
+    addCanals = list => {
+      const p = [], ix = [];
+      for (const [w, ...c] of list) {
+        const q = []; for (let i = 0; i + 3 < c.length; i += 2) { const L = Math.hypot(c[i + 2] - c[i], c[i + 3] - c[i + 1]), n = Math.max(1, Math.ceil(L / 25)); for (let k = i ? 1 : 0; k <= n; k++) q.push([mix(c[i], c[i + 2], k / n), mix(c[i + 1], c[i + 3], k / n)]); }
+        q.forEach(([x, y], i) => { const a = q[Math.max(0, i - 1)], b = q[Math.min(q.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = (b[1] - a[1]) / l * w, v = -(b[0] - a[0]) / l * w, k = p.length / 3, h = Math.max(ground(x + u, y + v), ground(x, y), ground(x - u, y - v)) + .35; p.push(x + u, h, -y - v, x - u, h, -y + v); if (i) ix.push(k - 2, k - 1, k, k, k - 1, k + 1); });
+      }
+      if (ix.length) above.push(add(buffer([['position', p, 3]], ix), blue, 2.5));
+    };
   }
 
   /* ---- tunnels ---- */
@@ -238,7 +254,7 @@ gl_FragColor=vec4(fogged(o,d*(1.-glow*.35)),1.);
 
   const DAY = new THREE.Color('#d3e6f0'), CLAY = new THREE.Color('#2b1c14');
   return {
-    D, T, U, scene, ground, chains, stations, addRiver, markList, addMark, onMark: f => heard.push(f), RAIL, clamp, mix,
+    D, T, U, scene, ground, chains, stations, addRiver, addCanals, markList, addMark, onMark: f => heard.push(f), RAIL, clamp, mix,
     show(k, on) { if (k === 'streets') { streets.visible = on; U.streets.value = on ? 1 : 0; } },
     update(under) { const on = under < .98 && U.show.value > .01; for (const o of above) o.visible = on; U.fogc.value.copy(DAY).lerp(CLAY, under); U.fog.value = mix(15000, 5200, under); }
   };

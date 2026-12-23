@@ -1,4 +1,4 @@
-"""South east: Thames Barrier, the cable car, ExCeL and Millennium Mills. (London City Airport and Woolwich lie beyond the page's ground.)"""
+"""South east: Thames Barrier, the cable car, ExCeL and Millennium Mills. London City Airport."""
 import math
 
 BARRIER = {'d6da9361': (11265.5, -611.5, 38, 7, 0), '291900b9': (11271, -650, 38, 8, 0), '8db90bb6': (11272.5, -689, 50, 9, 1), '6f15ec94': (11280.5, -729.5, 64, 12, 2), 'dd0d5164': (11290, -800.5, 64, 12, 2),
@@ -10,7 +10,7 @@ PICK = {
     'Royal Docks': {'height': 11, 'color': 3},
     '4689fcb4-7931-489e-b57b-fa03fdab583e': {'height': 11, 'color': 3, 'parts': False},
 }
-LABELS = [['Thames Barrier', 11299, -872, 34], ['Cable car', 9617, -182, 100], ['ExCeL London', 10760, 352, 46], ['Millennium Mills', 10810, 20, 48]]
+LABELS = [['London City Airport', 12400, 90, 30], ['Thames Barrier', 11299, -872, 34], ['Cable car', 9617, -182, 100], ['ExCeL London', 10760, 352, 46], ['Millennium Mills', 10810, 20, 48]]
 
 
 def shell(c, x, y, a, length, width, lo, top):
@@ -74,4 +74,26 @@ def excel(c):
         c.box(x, y, 5, 5, 15, 20, 4, gz=g); c.beam((x, y, 19), (x + 7, y - 15, 38), .9, 4, gz=g); c.beam((x, y, 24), (x + 7, y - 15, 38), .4, 4, gz=g); c.beam((x, y, 20), (x, y, 25), .7, 4, gz=g)
 
 
-def build(c): barrier(c); cable_car(c); excel(c)
+def airport(c):
+    """London City: one short runway on the strip between the docks, its apron and a row of small jets"""
+    a, b = (11790, -14), (13290, 25); L = math.dist(a, b); n = 12; u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L); T = math.degrees(math.atan2(u[1], u[0])); at = lambda s, o: (a[0] + u[0] * s - u[1] * o, a[1] + u[1] * s + u[0] * o)
+    gz = max(c.base(*at(s, o), None) for s in range(0, 1501, 50) for o in (-60, 0, 20)); box = lambda s, o, w, d, lo, h, col: c.box(*at(s, o), w, d, lo, h, col, T, gz=gz)
+    box(L / 2, 0, L, 32, 0, .4, 6)
+    for i in range(n * 2): box((i + .5) * L / n / 2, 0, 30, 1.2, .3, .7, 9)
+    for s in (24, L - 24):
+        for o in (-12, -9, -6, -3, 3, 6, 9, 12): box(s, o, 28, 1.5, .3, .7, 9)
+    for i in range(14):
+        x, y = at(345 + i * 40, -47); g = c.base(x, y, None)
+        if i % 7 != 3: small(c, x, y, T + 90, gz)
+    box(620, -40, 640, 44, 0, .3, 5); box(330, -20, 14, 20, 0, .35, 5); box(900, -20, 14, 20, 0, .35, 5)
+
+
+def small(c, x, y, heading, gz):
+    """a jet about 32 m long"""
+    a = math.radians(heading); p = lambda u, v: (x + u * math.cos(a) - v * math.sin(a), y + u * math.sin(a) + v * math.cos(a))
+    c.prism([p(16, 0), p(14, 1.3), p(-9, 1.5), p(-16, .4), p(-16, -.4), p(-9, -1.5), p(14, -1.3)], 1.6, 4.6, 9, gz=gz)
+    for k in (-1, 1): c.prism([p(3, 1.3 * k), p(-2, 1.3 * k), p(-5, 13 * k), p(-3.4, 13 * k)], 2, 2.5, 8, gz=gz); c.beam((*p(3, 4.6 * k), 1.5), (*p(-.5, 4.6 * k), 1.5), 1.5, 4, gz=gz); c.prism([p(-13, .3 * k), p(-15.5, .3 * k), p(-16.5, 5.5 * k), p(-15.2, 5.5 * k)], 4.2, 4.6, 8, gz=gz)
+    c.prism([p(-11, .2), p(-16, .2), p(-16, -.2), p(-11, -.2)], 4.6, 9.6, 12, gz=gz)
+
+
+def build(c): barrier(c); cable_car(c); excel(c); airport(c)

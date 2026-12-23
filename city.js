@@ -87,7 +87,9 @@ void main(){vec3 w=vec3(position.x,lv.x*vex+lv.y,position.z);float d=distance(w,
 void main(){float d=length(rp);vec3 V=-rp/d,N=normalize(cross(dFdx(rp),dFdy(rp)));if(dot(N,V)<0.)N=-N;vec3 c=mix(tones[6],tones[15],step(1.36,abs(s))),pale=vec3(.80,.78,.74);
 if(side<.5){float f=fwidth(s)+1e-4,g=fwidth(u/.65)+1e-4,tie=(1.-smoothstep(.2,.2+g,abs(fract(u/.65)-.5)))*(1.-smoothstep(1.2,1.2+f,abs(s)))*(1.-smoothstep(.3,.8,g));c=mix(c,c*.8,tie);
 float r=(1.-smoothstep(.13-f*.5,.13+f*.5,abs(abs(s)-.75)))*min(1.,.26/f);c=mix(c,tones[8]*1.08,r);c=mix(c,pale,.45)*1.02;}
-else{c=tones[15];c*=.60+.52*max(dot(N,normalize(SUN)),0.);}
+else{c=tones[15];c*=.60+.52*max(dot(N,normalize(SUN)),0.);                                 // brick, with a blind arch every 11 m wherever the wall is tall enough
+float t=side-1.,tall=fwidth(rp.y)/(fwidth(t)+1e-6),b=u/11.,w=fwidth(b)+1e-4,x=abs(fract(b)-.5)*2.,top=(2.2+4.2*(1.-sqrt(max(0.,1.-x*x/.56))))/max(tall,1.);
+c=mix(c,c*.62,(1.-smoothstep(.75-w,.75+w,x))*smoothstep(top,top+.03,t)*smoothstep(7.,11.,tall)*(1.-smoothstep(.25,.7,w)));}
 gl_FragColor=vec4(fogged(c,d),city*mix(solid,1.,smoothstep(edge*.4,edge*.8,d))*thin*(1.-smoothstep(9000.,16000.,d)));}`
   });
   const bed = track.clone(); bed.uniforms = S; Object.assign(bed, { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 6 });       // shoulders give way to the tracks lying on them
@@ -96,14 +98,19 @@ gl_FragColor=vec4(fogged(c,d),city*mix(solid,1.,smoothstep(edge*.4,edge*.8,d))*t
     const part = (kind, x, y) => { const k = kind + Math.floor(x / 4000) + ',' + Math.floor(y / 4000); let t = parts.get(k); if (!t) parts.set(k, t = { kind, p: [], a: [], l: [], ix: [], b: [1e9, -1e9, 1e9, -1e9] }); return t; };
     const put = (t, q, half, z, h, side) => { t.p.push(q.x, 0, -q.y); t.a.push(q.nx, -q.ny, half, q.u); t.l.push(z, h, side); const b = t.b; b[0] = Math.min(b[0], q.x); b[1] = Math.max(b[1], q.x); b[2] = Math.min(b[2], -q.y); b[3] = Math.max(b[3], -q.y); return t.p.length / 3 - 1; };
     const low = .4, quad = (t, a, b, c, d) => t.ix.push(a, b, c, b, d, c);
-    for (let i = 0; i < R.count; i++) {
+    for (let i = 0; i < R.count + (R.tube || 0); i++) {
       const n = v[o++], q = []; for (let k = 0; k < n; k++, o += 5) q.push({ x: v[o] / 10, y: v[o + 1] / 10, z: v[o + 2] / 10, h: v[o + 3] / 10, g: v[o + 4] / 10, u: k && q[k - 1].u + Math.hypot(v[o] / 10 - q[k - 1].x, v[o + 1] / 10 - q[k - 1].y) });
       q.forEach((p, k) => { const a = q[Math.max(0, k - 1)], b = q[Math.min(n - 1, k + 1)], l = Math.hypot(b.x - a.x, b.y - a.y) || 1; p.nx = -(b.y - a.y) / l; p.ny = (b.x - a.x) / l; });
+      if (i >= R.count) {                                               // under the Tube lines: only the brickwork, and its top
+        for (let k = 1; k < n; k++) { const a = q[k - 1], b = q[k], e = part('e', a.x, a.y); quad(e, put(e, a, -2.7, a.z, a.h, 0), put(e, a, 2.7, a.z, a.h, 0), put(e, b, -2.7, b.z, b.h, 0), put(e, b, 2.7, b.z, b.h, 0)); for (const s of [-2.7, 2.7]) quad(e, put(e, a, s, a.z, a.h, 1), put(e, a, s, a.g, 0, 2), put(e, b, s, b.z, b.h, 1), put(e, b, s, b.g, 0, 2)); }
+        if ((i & 31) === 0 && performance.now() - t0 > 9) { await pause(); t0 = performance.now(); }
+        continue;
+      }
       for (let k = 1; k < n; k++) {
         const a = q[k - 1], b = q[k], t = part('r', a.x, a.y), e = part('e', a.x, a.y); quad(t, put(t, a, -1.35, a.z, a.h, 0), put(t, a, 1.35, a.z, a.h, 0), put(t, b, -1.35, b.z, b.h, 0), put(t, b, 1.35, b.z, b.h, 0));
         const foot = p => (p.z - p.g) * 4 + p.h > low ? [p.g, 0] : [p.z, p.h - low], high = Math.max((a.z - a.g) * 4 + a.h, (b.z - b.g) * 4 + b.h) > 1.6;
         const wide = high ? 3.4 : 2.05;
-        for (const s of [-1, 1]) { quad(e, put(e, a, s * 1.36, a.z, a.h - .02, 0), put(e, a, s * wide, a.z, a.h - low, 0), put(e, b, s * 1.36, b.z, b.h - .02, 0), put(e, b, s * wide, b.z, b.h - low, 0)); if (high) quad(e, put(e, a, s * wide, a.z, a.h - low, 1), put(e, a, s * wide, ...foot(a), 1), put(e, b, s * wide, b.z, b.h - low, 1), put(e, b, s * wide, ...foot(b), 1)); }
+        for (const s of [-1, 1]) { quad(e, put(e, a, s * 1.36, a.z, a.h - .02, 0), put(e, a, s * wide, a.z, a.h - low, 0), put(e, b, s * 1.36, b.z, b.h - .02, 0), put(e, b, s * wide, b.z, b.h - low, 0)); if (high) quad(e, put(e, a, s * wide, a.z, a.h - low, 1), put(e, a, s * wide, ...foot(a), 2), put(e, b, s * wide, b.z, b.h - low, 1), put(e, b, s * wide, ...foot(b), 2)); }
       }
       if ((i & 31) === 0 && performance.now() - t0 > 9) { await pause(); t0 = performance.now(); }
     }
@@ -156,6 +163,7 @@ gl_FragColor=vec4(fogged(c,d),city*mix(solid,1.,smoothstep(edge*.4,edge*.8,d))*t
     for (let i = 0; i < tr.length; i += 2) { const x = tr[i], y = tr[i + 1], key = Math.floor(x / 3000) + ',' + Math.floor(y / 3000); if (!wood.has(key)) wood.set(key, { p: [], r: [] }); const w = wood.get(key); w.p.push(x, ground(x, y), -y); w.r.push(4.5 + (Math.abs(x * 13 + y * 7) % 40) / 11); }
     for (const w of wood.values()) { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(w.p, 3)); geo.setAttribute('r', new THREE.Float32BufferAttribute(w.r, 1)); geo.computeBoundingSphere(); const c = geo.boundingSphere, m = rise(new THREE.Points(geo, leaf)); c.radius += 900; m.renderOrder = 8; scene.add(m); tiles.push({ m: [m], cx: c.center.x, cz: c.center.z, R: 2200, kind: 't' }); }
     if (C.river && C.river[0].length) { const p = C.river[0], o = []; for (let i = 0; i < p.length; i += 2) o.push(p[i], 1.5, -p[i + 1]); TubeWorld.addRiver(o, C.river[1]); }
+    if (C.canals && C.canals.length) TubeWorld.addCanals(C.canals);
     for (const l of C.labels || []) TubeWorld.addMark(l);
     delete window.CITY[n];
   }

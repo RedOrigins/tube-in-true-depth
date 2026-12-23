@@ -27,13 +27,14 @@ LEVELS = [(51.5162, -.1777, 5), (51.5134, -.1480, -3), (51.5155, -.1315, 2), (51
           (51.50678, .04002, -11.9), (51.49802, .06428, -8.5), (51.49179, .07081, -7), (51.45866, -.44543, 3), (51.4725, -.4550, -1), (51.47656, -.44793, 3.6), (51.48441, -.45034, 6), (51.49247, -.4519, 6), (51.49719, -.45183, 9), (51.47255, -.49008, 10.3)]
 
 # ---- ground: OS Terrain 50 where london3d has it, open terrain tiles beyond
-T = json.load(open(land + '/terrain.json')); A = np.fromfile(land + '/terrain.bin', '<i2').reshape(T['h'], T['w']); tiles = {}
+T = json.load(open(land + '/terrain.json')); A = np.fromfile(land + '/terrain.bin', '<i2').reshape(T['h'], T['w']); tiles = {}; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import terrain; terrain.mend(A)
 def tile_height(x, y):
     lon, lat = inv.transform(x + OX, y + OY); n = 2 ** 12; u = (lon + 180) / 360 * n; v = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n; k = int(u), int(v)
     if k not in tiles: tiles[k] = np.array(Image.open(io.BytesIO(urllib.request.urlopen(f'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/12/{k[0]}/{k[1]}.png', timeout=30).read())).convert('RGB'), float)
     r, g, b = tiles[k][int((v % 1) * 256), int((u % 1) * 256)]; return r * 256 + g + b / 256 - 32768
 def ground(x, y):
-    j, i = int((x + OX - T['xll']) // 100), int((T['yll'] + T['h'] * 100 - y - OY) // 100)
+    c, r = (x + OX - T['xll'] - 25) / 100, (T['yll'] + T['h'] * 100 - y - OY - 25) / 100; j, i = int(c // 1), int(r // 1); u, v = c - j, r - i      # between cells, as the page draws it
+    if 0 <= i < T['h'] - 1 and 0 <= j < T['w'] - 1 and (A[i:i + 2, j:j + 2] > -32768).all(): return float((A[i, j] * (1 - u) + A[i, j + 1] * u) * (1 - v) + (A[i + 1, j] * (1 - u) + A[i + 1, j + 1] * u) * v) / 10
     return A[i, j] / 10 if 0 <= i < T['h'] and 0 <= j < T['w'] and A[i, j] > -32768 else tile_height(x, y)
 
 # ---- a graph of all main-line track, cut at every junction
@@ -98,7 +99,7 @@ for stops in ROUTES:
             for L, v in zip((pts, tun, bri), q): L.extend(v[1:] if L else v)
         drawn |= {i for i, _ in path}
         p, tun, bri = np.array(pts), np.array(tun), np.array(bri); s = np.append(0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1)))
-        g = np.array([ground(*q) for q in p]); smooth = np.array([g[(s > t - 150) & (s < t + 150)].mean() for t in s])
+        g = np.array([ground(*q) for q in p]); ease = lambda q, w: np.array([q[(s > t - w) & (s < t + w)].mean() for t in s]); smooth = ease(np.maximum(ease(g, 400), g - .5), 250)
         # joined tunnel runs; gaps under 60 m are gratings, not daylight
         runs, i = [], 0
         while i < len(p):
@@ -107,10 +108,10 @@ for stops in ROUTES:
                 while j + 1 < len(p) and (tun[j + 1] or (tun[j + 1:] & (s[j + 1:] < s[j] + 60)).any()): j += 1
                 runs.append((i, j)); i = j + 1
             else: i += 1
-        z = np.maximum(smooth, g) + np.where(bri, 1.5, .3); kind = np.where(bri & (z > g + 1), 'E', 'S').astype(object)
+        z = smooth + ease(np.where(bri, 1.5, .3), 120); kind = np.where(bri & (z > g + 1), 'E', 'S').astype(object)
         for i, j in runs:
             if s[j] - s[i] < 120: continue
-            kn = [] if i == 0 else [(s[i], g[i])]; kn += [] if j == len(p) - 1 else [(s[j], g[j])]
+            kn = [] if i == 0 else [(s[i], z[i])]; kn += [] if j == len(p) - 1 else [(s[j], z[j])]
             for x, y, lv in KNOT:
                 d = np.hypot(p[i:j + 1, 0] - x, p[i:j + 1, 1] - y); m = int(d.argmin())
                 if d[m] < 220: kn.append((s[i + m], lv))
@@ -135,4 +136,7 @@ for w in ways:
         j, i = int((x + OX - T['xll']) // 100), int((T['yll'] + T['h'] * 100 - y - OY) // 100)
         if j < 26 or j > T['w'] - 27: cells |= {(j + a, i + b) for a in range(-26, 27) for b in range(-26, 27) if a * a + b * b < 700 and not 0 <= j + a < T['w']}
 patch = [[j, i, round(float(tile_height(T['xll'] + j * 100 + 50 - OX, T['yll'] + T['h'] * 100 - i * 100 - 50 - OY)) * 10)] for j, i in sorted(cells)]
-json.dump(dict(ways=ways, stations=stations, terrain=patch), open(out, 'w')); print(len(patch), 'extra ground cells'); print(len(ways), 'ways', len(stations), 'stations'); print([(q['name'], round(q['ground'] - q['z'], 1)) for q in stations if q['ground'] - q['z'] > 3])
+W = [(r, shapely.from_wkb(r['geometry'])) for r in pq.read_table(rail + '/water.pq').to_pylist() if r['class'] == 'river']; W = [(r, shapely.transform(shapely.force_2d(g), lambda a: np.column_stack(local(a[:, 0], a[:, 1])))) for r, g in W]
+W = [(r, shapely.make_valid(g)) for r, g in W]; mid = shapely.buffer(shapely.union_all([g for r, g in W if 'River Thames' in ((r['names'] or {}).get('primary') or '') and 'Line' in g.geom_type]), 5)
+thames = [np.round(np.array(shapely.simplify(q, 3).exterior.coords)).tolist() for r, g in W if g.area > 3e4 and g.intersects(mid) for q in shapely.get_parts(g) if q.geom_type == 'Polygon']      # the river's outline, for build_data.py
+json.dump(dict(ways=ways, stations=stations, terrain=patch, thames=thames), open(out, 'w')); print(len(patch), 'extra ground cells'); print(len(ways), 'ways', len(stations), 'stations'); print([(q['name'], round(q['ground'] - q['z'], 1)) for q in stations if q['ground'] - q['z'] > 3])

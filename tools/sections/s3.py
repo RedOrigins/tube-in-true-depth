@@ -47,6 +47,11 @@ def arches(c, f, w, piers, ends, gz, col, pier_col=14, pier=5, rise=-.6, low=-8)
                 if z < -2: c.beam((x, y, z), (x, y, .6), .6, col, gz=gz)
 
 
+# lawns the map data lacks: Buckingham Palace garden, Royal Hospital Chelsea
+GRASS = [[(-1205, -655), (-1330, -628), (-1500, -606), (-1650, -640), (-1700, -700), (-1772, -1030), (-1640, -1010), (-1430, -930), (-1215, -820)],
+         [(-2262, -2270), (-2160, -2180), (-2060, -2290), (-1960, -2430), (-2010, -2490), (-2110, -2500), (-2200, -2500), (-2335, -2360)]]
+
+
 def build(c):
     battersea(c); palace(c); cathedral(c); museums(c); small(c); stadium(c); bridges(c)
 

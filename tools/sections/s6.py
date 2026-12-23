@@ -45,7 +45,7 @@ def palace(c):
     """the whole palace, 0.6 m outside the plain outline that section 5 draws: that one starts at the foot of the hill and drowns in the stretched slope"""
     z = sorted(c.base(x, y, None) for x, y in PALACE + [(-625, 9635), (-580, 9592)]); gz = z[4]; top = 17.4
     ring = lambda d: np.array(shapely.buffer(shapely.Polygon(PALACE_WALL), d, join_style='mitre').exterior.coords)[:-1]
-    c.prism(ring(4), -5, .4, 14, gz=gz); [c.prism(ring(4 + 4 * i), -45, -7 * i, 13, gz=gz) for i in range(1, 4)]; c.prism(ring(.6), .5, 17, 0, gz=gz); c.prism(ring(-1.5), 16, 17.35, 6, gz=gz)       # grass terraces down the slope, walls, slate
+    c.prism(ring(4), -5, .4, 14, gz=gz); c.prism(ring(.6), .5, 17, 0, gz=gz); c.prism(ring(-1.5), 16, 17.35, 6, gz=gz)       # plinth, walls, slate; build_data.py levels the hilltop under it
     hall = lambda q, h, col=6: c.prism(q, top, h, col, roof=3, rh=h - top - 1.5, gz=gz)
     hall([(-601, 9572), (-560, 9613), (-645, 9695), (-686, 9661)], 31); hall([(-545, 9681), (-530, 9693), (-572, 9735), (-586, 9723)], 25); hall([(-692, 9536), (-678, 9549), (-718, 9591), (-732, 9579)], 25)
     for x, y, h in [(-528, 9655, 27), (-699, 9530, 27), (-655, 9521, 24), (-563, 9606, 24)]: c.box(x, y, 13, 13, top, h, 0, 45, gz=gz); c.box(x, y, 14.5, 14.5, h + .3, h + 1.5, 1, 45, gz=gz); (x == -528) or c.box(x, y, 12, 12, h + 1.8, h + 8, 6, 45, roof=1, rh=6, gz=gz)
