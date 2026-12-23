@@ -1,0 +1,111 @@
+"""Build data.js (whole network) from the london3d dataset, and cross-check platform levels.
+
+usage: python3 -I build_data.py <london3d/data dir> <tube-time-machine/data/network.json> <out.js>
+
+Coordinates are metres east/north of OSGB 530200,180400; heights are metres above sea level (Ordnance Datum Newlyn).
+"""
+import base64, json, math, sys
+import numpy as np
+
+src, check, out = sys.argv[1:4]
+load = lambda f: json.load(open(f))
+net, water, roads = load(src + '/network.json'), load(src + '/water.json'), load(src + '/roads.json')
+LN = sorted(net['line_colours'])
+MASK_KM = 2.5                                      # how much land to keep either side of the track
+
+
+def rdp(P, tol):
+    """Ramer-Douglas-Peucker line simplification, any dimension."""
+    if len(P) < 3: return P
+    A = np.array(P, float); keep = {0, len(P) - 1}; todo = [(0, len(P) - 1)]
+    while todo:
+        a, b = todo.pop()
+        if b - a < 2: continue
+        d = A[b] - A[a]; q = A[a + 1:b] - A[a]; L = d @ d
+        t = np.clip(q @ d / L, 0, 1) if L else np.zeros(len(q))
+        e = np.linalg.norm(q - t[:, None] * d, axis=1); i = int(e.argmax())
+        if e[i] > tol: i += a + 1; keep.add(i); todo += [(a, i), (i, b)]
+    return [P[i] for i in sorted(keep)]
+
+
+# ---- ways, and chains of ways that join end to end (so tunnels are drawn as long smooth tubes)
+ways = []
+for w in net['ways']:
+    ways.append([w['cls'], sorted(LN.index(l) for l in w['lines']), [round(c, 1) for p in rdp(w['pts'], .15) for c in p]])
+end = lambda i, e: tuple(round(c) for c in (ways[i][2][:2] if e == 0 else ways[i][2][-3:-1]))
+chains = [[i + 1] for i in range(len(ways))]       # signed, 1-based; negative = reversed
+tail = lambda c, e: end(abs(c[e]) - 1, 0 if (c[e] > 0) == (e == 0) else -1)
+z_at = lambda c, e: ways[abs(c[e]) - 1][2][2 if (c[e] > 0) == (e == 0) else -1]
+while True:
+    at = {}
+    for i, c in enumerate(chains):
+        w = ways[abs(c[0]) - 1]
+        for e in (0, -1): at.setdefault((w[0], tuple(w[1]), tail(c, e)), []).append((i, e))
+    done, new = set(), []
+    for v in at.values():
+        if len(v) != 2 or v[0][0] == v[1][0] or {v[0][0], v[1][0]} & done: continue
+        (i, a), (j, b) = v; A, B = chains[i], chains[j]
+        if abs(z_at(A, a) - z_at(B, b)) > 1.5: continue
+        flip = lambda c: [-x for x in reversed(c)]
+        new.append((flip(A) if a == 0 else A) + (flip(B) if b == -1 else B)); done |= {i, j}
+    if not new: break
+    chains = [c for i, c in enumerate(chains) if i not in done] + new
+
+# ---- stations, checked against a second reading of TfL's figures
+stations = [[s['name'], round(s['x'], 1), round(s['y'], 1), [[LN.index(l), round(x, 1), round(y, 1), round(z, 1)] for l, x, y, z in s['platforms']]] for s in net['stations']]
+other = {}
+for s in load(check)['stations']: other.setdefault(s['n'], []).append(s)
+key = {'Hammersmith & City': 'hammersmith', 'Waterloo & City': 'waterloo'}; d = []
+for s in net['stations']:
+    for l, x, y, z in s['platforms']:
+        v = [abs(z - o['lv'][key.get(l, l.lower())]) for o in other.get(s['name'], []) if key.get(l, l.lower()) in o.get('lv', {})]
+        if v: d.append((min(v), s['name'], l, s['ground'] - z))
+deep = [x for x in d if x[3] > 10]
+print(f"stations {len(stations)}, names unique: {len({s[0] for s in stations}) == len(stations)}")
+print(f"platform levels compared {len(d)}: within 0.2 m {sum(x[0] < .2 for x in d)}, within 1 m {sum(x[0] < 1 for x in d)}")
+print(f"platforms deeper than 10 m {len(deep)}: within 0.2 m {sum(x[0] < .2 for x in deep)}; others {[x[:3] for x in deep if x[0] >= .2]}")
+
+# ---- terrain, kept only near the track
+T = load(src + '/terrain.json'); A = np.fromfile(src + '/terrain.bin', '<i2').reshape(T['h'], T['w'])
+ox, oy = T['origin_osgb']; X = T['xll'] + np.arange(T['w']) * 100 + 25 - ox; Y = T['yll'] + T['h'] * 100 - np.arange(T['h']) * 100 - 25 - oy
+near = np.zeros(A.shape, bool); R = MASK_KM * 1000; k = int(R // 100)
+gy, gx = np.mgrid[-k:k + 1, -k:k + 1]; disc = gx ** 2 + gy ** 2 <= k * k
+for i, j in {(int((Y[0] - w[2][n + 1]) // 100), int((w[2][n] - X[0]) // 100)) for w in ways for n in range(0, len(w[2]), 3)}:
+    a, b, c, e = max(i - k, 0), min(i + k + 1, T['h']), max(j - k, 0), min(j + k + 1, T['w'])
+    near[a:b, c:e] |= disc[a - i + k:b - i + k, c - j + k:e - j + k]
+rows, cols = np.where(near.any(1))[0], np.where(near.any(0))[0]; r0, r1, c0, c1 = rows[0], rows[-1] + 1, cols[0], cols[-1] + 1
+G = np.where(near, A, -32768)[r0:r1, c0:c1]
+ok = lambda x, y: 0 <= (i := int((Y[0] - y) // 100)) < T['h'] and 0 <= (j := int((x - X[0]) // 100)) < T['w'] and near[i, j]
+
+# ---- river and main roads
+th = water['polys']['thames']; V = np.array(th['v']).reshape(-1, 3); tri = np.array(th['i']).reshape(-1, 3)
+tri = [t for t in tri if all(ok(*V[i][:2]) for i in t)]; used = sorted({int(i) for t in tri for i in t}); new = {u: i for i, u in enumerate(used)}
+river = [[round(float(c), 1) if n == 2 else round(c) for u in used for n, c in enumerate(V[u])], [new[int(i)] for t in tri for i in t]]
+C, O = roads['major']['c'], roads['major']['o']; streets = []
+for i, e in zip(O, O[1:] + [len(C) // 2]):
+    cur = []
+    for p in [C[2 * j:2 * j + 2] for j in range(i, e)] + [None]:
+        if p and ok(*p): cur.append(p)
+        else:
+            if len(cur) > 1: streets.append([round(c) for q in rdp(cur, 12) for c in q])
+            cur = []
+
+# ---- landmarks: WGS84 -> local metres, by a quadratic fit through the stations
+F = lambda lon, lat: np.array([1, lon + .1, lat - 51.5, (lon + .1) ** 2, (lat - 51.5) ** 2, (lon + .1) * (lat - 51.5)])
+pairs = [(o['ll'], s['x'], s['y']) for s in net['stations'] for o in other.get(s['name'], []) if len(other[s['name']]) == 1]
+M = np.array([F(*p[0]) for p in pairs]); B = np.array([p[1:] for p in pairs]); K = np.linalg.lstsq(M, B, rcond=None)[0]
+print('landmark fit: median error', round(float(np.median(np.linalg.norm(M @ K - B, axis=1))), 1), 'm')
+marks = [['The Shard', 51.5045, -.0865, 310], ["St Paul's Cathedral", 51.5138, -.0984, 111], ['Elizabeth Tower', 51.5007, -.1246, 96], ['London Eye', 51.5033, -.1196, 135],
+         ['BT Tower', 51.5215, -.1389, 177], ['One Canada Square', 51.5049, -.0195, 235], ['Wembley Stadium', 51.5560, -.2795, 133], ["Nelson's Column", 51.5077, -.1280, 52],
+         ['Battersea Power Station', 51.4820, -.1446, 109], ['Tower Bridge', 51.5055, -.0754, 65]]
+marks = [[n, *(round(float(c)) for c in F(lo, la) @ K), h] for n, la, lo, h in marks]
+
+length = {}
+for c, _, p in ways: length[c] = length.get(c, 0) + sum(math.dist(p[i:i + 2], p[i + 3:i + 5]) for i in range(0, len(p) - 3, 3)) / 1000
+print('track km', {k: round(v) for k, v in length.items()}, '| ways', len(ways), 'chains', len(chains), '| land cells', int(near.sum()))
+D = dict(lines=[[l, net['line_colours'][l]] for l in LN], ways=ways, chains=chains, stations=stations, marks=marks,
+         terrain=dict(w=int(c1 - c0), h=int(r1 - r0), x0=float(X[c0]), y1=float(Y[r0]), b=base64.b64encode(G.astype('<i2').tobytes()).decode()), river=river, streets=streets)
+dump = lambda v: json.dumps(v, separators=(',', ':'), ensure_ascii=False)
+with open(out, 'w') as f:
+    f.write('window.TUBE = {\n' + ',\n'.join(f'"{k}":' + ('[\n' + ',\n'.join(map(dump, v)) + ']' if k in ('ways', 'stations') else dump(v)) for k, v in D.items()) + '};\n')
+print({k: f'{len(dump(v)) // 1000}K' for k, v in D.items()})

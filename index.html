@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Tube in true depth</title>
+<meta name="claude:search" content="Free-flying 3D model of the whole London Underground at real platform depths. Fly with WASD and mouse look, like a game spectator mode, over a sandy map of London and down through dark clay among the coloured tunnels. Aim at a tunnel or station to see its name and depth, click to highlight or fly there, or jump using the map. Also: 3D tube map, London Underground fly-through, tunnel depth viewer.">
+<meta name="description" content="Fly freely around the whole London Underground in 3D, at its real positions and platform depths.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hammersmith+One&family=Cabin:wght@400;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage">
+ <canvas id="view" tabindex="0" aria-label="3D model of the London Underground. Move with W A S D, Space and Shift."></canvas>
+ <div id="shade"></div>
+ <div id="labels" aria-hidden="true"></div>
+ <div id="reticle"></div>
+ <div id="tip" aria-hidden="true"></div>
+ <header><h1>Tube in true depth</h1><p>The whole London Underground, at its real positions and platform depths. Fly anywhere, above the street or under it.</p></header>
+ <div id="top"><nav><button id="mapb">Map</button><button id="setb" aria-expanded="false">Settings</button></nav><div id="read"></div></div>
+ <div id="keys"></div>
+ <canvas id="mini" aria-hidden="true"></canvas>
+ <div id="stick" aria-hidden="true"><i></i></div>
+ <div id="lift"><button data-k="Space">Up</button><button data-k="ShiftLeft">Down</button></div>
+ <div id="load"><p>Digging the tunnels…</p></div>
+</main>
+<section id="settings" hidden aria-label="Settings">
+ <label for="s-vex"><span>Height stretch <output id="o-vex"></output></span><input id="s-vex" type="range" min="1" max="8" step="0.5"></label>
+ <label for="s-speed"><span>Flying speed <output id="o-speed"></output></span><input id="s-speed" type="range" min="-1" max="1" step="0.05"></label>
+ <label for="s-look"><span>Mouse sensitivity <output id="o-look"></output></span><input id="s-look" type="range" min="0.3" max="3" step="0.1"></label>
+ <label for="s-names"><input id="s-names" type="checkbox"> Station names</label>
+ <label for="s-streets"><input id="s-streets" type="checkbox"> Streets and grid</label>
+ <label for="s-marks"><input id="s-marks" type="checkbox"> Landmarks</label>
+ <label for="s-invert"><input id="s-invert" type="checkbox"> Invert mouse up and down</label>
+ <div><button id="fullb">Full screen</button><button id="aboutb">About the data</button></div>
+</section>
+<dialog id="map" aria-label="Map. Click to fly there."><div class="bar"><h2>Click anywhere to fly there</h2><button id="mapx">Close</button></div><div id="mapwrap"><canvas id="big"></canvas><span id="mapname"></span></div></dialog>
+<dialog id="about"><h2>What is real here</h2>
+<p><b>Routes.</b> Every running tunnel and surface track follows its mapped line in OpenStreetMap, with each direction drawn separately.</p>
+<p><b>Depths.</b> Platform levels come from Transport for London's freedom of information release FOI-0493-2223. Between stations the level is interpolated, so dips and humps between platforms are missing. Open-air and shallow stations are pinned to the terrain and can sit a few metres off TfL's figure.</p>
+<p><b>Ground.</b> OS Terrain 50 heights on a 100 m grid. Bold grid squares are 500 m wide, fine ones 100 m. Depths are measured against this surface, so they can differ from published figures by a few metres.</p>
+<p><b>Illustrative.</b> Tunnel linings, lights and landmarks are simplified drawings. From far away, tunnels are drawn thicker than life so you can see them. “Height stretch” exaggerates the vertical; ×1 is true scale.</p>
+<p><b>Not included.</b> The Elizabeth line, DLR, Overground and trams, because I found no published platform levels for them.</p>
+<p>Processed network from <a href="https://github.com/martincantcode/london3d">martincantcode/london3d</a> (MIT). Map data © OpenStreetMap contributors, <a href="https://www.openstreetmap.org/copyright">ODbL</a>. Contains OS data © Crown copyright and database right 2026. Not affiliated with Transport for London.</p>
+<button id="aboutx">Close</button></dialog>
+<script src="data.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="world.js"></script>
+<script src="fly.js"></script>
+</body></html>
