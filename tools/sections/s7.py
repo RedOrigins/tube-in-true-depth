@@ -6,7 +6,8 @@ from shapely.geometry import Polygon
 T5A, T5B, T5C = (-25060, -4567), (-24618, -4646), (-24257.5, -4610.5)
 CENTRE_COURT = 'e281c05c-46df-4b89-814f-b6c3982a40fa'; COURT_1 = 'aabca2c8-7266-4a5a-80f4-ce74d100d739'
 TWICKENHAM = '4715cf67-7e02-4685-b2ec-c1f1d45a53d7'; TOWER = '31e3474c-297e-461c-a8c7-63e253156ede'
-SKIP = ['Palm House', 'Pagoda', CENTRE_COURT, COURT_1, TWICKENHAM, TOWER]
+SKIP = ['Palm House', 'Pagoda', CENTRE_COURT, COURT_1, TWICKENHAM, TOWER,
+        '2748e5ec-17c4-337e-b285-008b4857bc7b', 'ba17e7fc-0896-3d7b-9d12-fdc1ca26f69a', '95205cb1-6cac-3929-b326-275142c22b5f', '6a4a6b5b-2cfe-3cd5-9c1f-ab256ca131ae']     # low decks beside Fulham Railway Bridge: the line stands on arches there
 PICK = {
     'Heathrow Terminal 5B': {'height': 11, 'color': 3, 'parts': False}, 'Heathrow Terminal 5C': {'height': 11, 'color': 3, 'parts': False},
     'Terminal 3': {'height': 17, 'color': 5}, 'Terminal 3, Pier 6': {'height': 14, 'color': 3}, 'Terminal 1': {'height': 14, 'color': 2},

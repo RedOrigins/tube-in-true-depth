@@ -68,6 +68,10 @@ if extra and extra.get('thames'):                  # over the river: level with 
         if w[0] == 'U' or 'Elizabeth' in [LN[l] for l in w[1]]: continue
         on = {k for i, (a, b) in enumerate(zip(ids, ids[1:])) if W.intersects(shapely.LineString([w[2][3 * i:3 * i + 2], w[2][3 * i + 3:3 * i + 5]])) for k in (a, b)}; top = max([3.6] + [lev[k] for k in on])
         for k in on: lev[k] = top
+for w, ids in zip(ways, idx):                      # Fulham Railway Bridge: the source lets the line sag at the north bank, so hold it level across, then down to Putney Bridge station
+    for i, k in enumerate(ids):
+        x, y = w[2][3 * i:3 * i + 2]
+        if k in lev and -5790 < x < -5675 and -4906 < y < -4504: lev[k] = max(lev[k], 11.8 - .8 * min(1, max(0, (y + 4640) / 136)))
 raised, room, most = spread(lev, -.025, 1), spread({k: 0. for k in hold if k in lev}, .02, -1), []
 for w, ids in zip(ways, idx):
     if w[0] == 'U' or 'Elizabeth' in [LN[l] for l in w[1]]: continue
