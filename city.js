@@ -3,18 +3,18 @@
    Nothing pops into view: ordinary buildings beyond `edge` metres are drawn as plain blocks (one cheap pass), dissolving into the
    detailed ones as you approach, and each part of the city rises out of the ground when it finishes loading. */
 const TubeCity = (() => {
-  const { U, scene, ground, D, cut, twin, cells } = TubeWorld, V2 = THREE.Vector2;
+  const { U, scene, ground, D, cut, twin, cells, eighth } = TubeWorld, V2 = THREE.Vector2;
   const PALETTE = ['#b98d6b', '#e3d6bb', '#efe8da', '#9fc0d2', '#6d8ea6', '#c3bfb7', '#7d8289', '#9db3ab', '#a9b4bd', '#f7f5ef', '#b5674f', '#d8b04a', '#7fa9d0', '#8aa777', '#cfc3a9', '#9a7a62'].map(c => new THREE.Color(c));
-  const S = { ...U, treeNear: { value: 0 }, city: { value: 0 }, solid: { value: .8 }, tones: { value: PALETTE }, edge: { value: 4600 }, treeEdge: { value: 7000 }, grow: { value: 1 } }, tiles = [], opt = { on: true, far: true };
+  const S = { ...U, treeNear: { value: 0 }, bg: { value: null }, bgs: { value: new V2() }, city: { value: 0 }, solid: { value: .8 }, tones: { value: PALETTE }, edge: { value: 4600 }, treeEdge: { value: 7000 }, grow: { value: 1 } }, tiles = [], opt = { on: true, far: true };
   const FOG = 'uniform vec3 fogc;uniform float fog;vec3 fogged(vec3 c,float d){return mix(c,fogc,1.-exp(-d*d/(fog*fog)));}const vec3 SUN=vec3(-.52,.62,.58);',
     MIX = 'uniform float edge;float step1(float d){return smoothstep(edge*.78,edge,d);}float speck(){return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))*.998+.001;}';
   const VERT = `uniform float vex,grow;uniform vec3 tones[16];attribute vec2 gc;varying vec3 wp,rp,tone;varying float hh,glass,plain;
 void main(){hh=position.y;tone=tones[int(gc.y+.5)];float k=floor(gc.y+.5);plain=(k>5.5&&k<9.5)||k==11.||k==13.||k==14.?1.:0.;glass=step(2.5,gc.y)*step(gc.y,4.5);wp=vec3(position.x,gc.x*vex+position.y*grow,position.z);rp=vec3(position.x-cameraPosition.x,wp.y-cameraPosition.y,position.z-cameraPosition.z);gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`;
-  /* kind 0: seen from any distance (landmarks, towers); 1: detailed, dissolving out at the edge; 2: the distant blocks that take over */
-  const depthOnly = kind => new THREE.ShaderMaterial({ defines: { KIND: kind }, uniforms: S, side: THREE.DoubleSide, colorWrite: false, vertexShader: VERT, fragmentShader: `uniform float city;varying vec3 rp;${MIX}void main(){if(city<.02)discard;\n#if KIND==1\nif(speck()<step1(length(rp)))discard;\n#endif\ngl_FragColor=vec4(0.);}` });
+  /* kind 0: seen from any distance (landmarks, towers), or a cell of ordinary buildings that is wholly near; 1: detailed, dissolving out at the edge;
+     2: the distant blocks that take over; 3: the same where nothing dissolves any more. Leaving `discard` out wherever it can never act lets hidden pixels be skipped early. */
   const surface = (kind, plain) => new THREE.ShaderMaterial({       // plain: always further off than windows can be seen, so skip working them out
-    defines: { KIND: kind, ...(plain && { PLAIN: 1 }) }, uniforms: S, side: THREE.DoubleSide, transparent: true, depthWrite: kind === 2, depthFunc: THREE.LessEqualDepth, extensions: { derivatives: true }, vertexShader: VERT,
-    fragmentShader: `uniform float city,solid;varying vec3 wp,rp,tone;varying float hh,glass,plain;${FOG}${MIX}
+    defines: { KIND: kind, ...(plain && { PLAIN: 1 }) }, uniforms: S, side: THREE.DoubleSide, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp, extensions: { derivatives: true }, vertexShader: VERT,
+    fragmentShader: `uniform float city,solid;uniform sampler2D bg;uniform vec2 bgs;varying vec3 wp,rp,tone;varying float hh,glass,plain;${FOG}${MIX}
 void main(){float d=length(rp);
 #if KIND==1
 if(speck()<step1(d))discard;
@@ -39,19 +39,23 @@ c=mix(c,mix(c,vec3(.80,.78,.74),.45),up);
 float sky=.5+.5*N.y;c*=.50+.20*sky+.52*l;c*=mix(1.,smoothstep(-6.,14.,hh)*.35+.65,1.-up);
 if(glass>.5)c+=vec3(.75,.88,.95)*pow(1.-max(dot(N,V),0.),3.)*.35*(1.-up)+vec3(1.,.93,.8)*pow(max(dot(reflect(-V,N),normalize(SUN)),0.),40.)*.5;
 
-#if KIND==2
+#if KIND>=2||defined(PLAIN)
 gl_FragColor=vec4(fogged(c,d),1.);
 #else
-gl_FragColor=vec4(fogged(c,d),city*mix(solid,1.,smoothstep(edge*.4,edge*.8,d))*smoothstep(4.,40.,d));
+gl_FragColor=vec4(mix(texture2D(bg,gl_FragCoord.xy*bgs).rgb,fogged(c,d),city*mix(solid,1.,smoothstep(edge*.4,edge*.8,d))*smoothstep(4.,40.,d)),1.);
 #endif
 }`
   });
-  const LOOK = { b: [depthOnly(0), surface(0)], s: [depthOnly(1), surface(1)], f: [surface(2, true)] };
-  for (const m of Object.values(LOOK).flat()) Object.assign(m, { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });       // so the line colours know where buildings are
+  /* See-through buildings in one pass: what lies behind them (sky and tunnels) is copied first, and each building mixes itself with the copy.
+     Only the nearest wall may show, and writing depth alone gives that. They come before the ground, which therefore stays hidden behind them. */
+  const LOOK = { near: surface(0), edge: surface(1), solid: surface(0, true), fade: surface(1, true), block: surface(2, true), far: surface(3, true) };
+  const back = new THREE.DataTexture(null, 1, 1, THREE.RGBFormat); back.minFilter = back.magFilter = THREE.NearestFilter; S.bg.value = back;
+  const snap = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([], 3)), LOOK.near), O = new V2(), B2 = new V2(); snap.frustumCulled = false; snap.renderOrder = 5.5; scene.add(snap);
+  snap.onBeforeRender = r => { r.getDrawingBufferSize(B2); if (back.image.width !== B2.x || back.image.height !== B2.y) { back.image = { data: null, width: B2.x, height: B2.y }; back.needsUpdate = true; S.bgs.value.set(1 / B2.x, 1 / B2.y); } r.copyFramebufferToTexture(O, back); };
   const leaf = new THREE.ShaderMaterial({
     uniforms: S,
-    vertexShader: 'uniform float vex,px,city,treeEdge,treeNear,grow;attribute float r;varying float d,k;void main(){k=fract(r*7.31);vec3 w=vec3(position.x,position.y*vex+r*.95*grow,position.z);d=distance(w,cameraPosition);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);gl_PointSize=city<.3?0.:min(px*r*grow*(1.-smoothstep(treeEdge*.6,treeEdge,d))*(treeNear>1.?smoothstep(treeNear*.6,treeNear*.9,d):1.)*projectionMatrix[1][1]*760./d,260.);}',
-    fragmentShader: `varying float d,k;${FOG}void main(){vec2 p=gl_PointCoord*2.-1.;p.y=-p.y;float a=atan(p.y,p.x),r=length(p)/(.90+.07*sin(a*5.+k*20.)+.04*sin(a*11.+k*50.));if(r>1.)discard;vec3 n=vec3(p,sqrt(max(0.,1.-r*r)));float l=.52+.50*max(dot(n,normalize(vec3(-.35,.75,.45))),0.);gl_FragColor=vec4(fogged(mix(vec3(.36,.50,.24),vec3(.56,.64,.31),k)*l*1.25,d),1.);}`
+    vertexShader: 'uniform float vex,px,city,treeEdge,treeNear,grow;attribute float r;varying float d,k,big;void main(){k=fract(r*7.31);vec3 w=vec3(position.x,position.y*vex+r*.95*grow,position.z);d=distance(w,cameraPosition);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);gl_PointSize=city<.3?0.:min(px*r*grow*(1.-smoothstep(treeEdge*.6,treeEdge,d))*(treeNear>1.?smoothstep(treeNear*.6,treeNear*.9,d):1.)*projectionMatrix[1][1]*760./d,260.);big=smoothstep(7.,14.,gl_PointSize);}',
+    fragmentShader: `varying float d,k,big;${FOG}void main(){vec2 p=gl_PointCoord*2.-1.;p.y=-p.y;float r=dot(p,p);if(r>1.03)discard;r=sqrt(r);float e=.90;if(big>0.){float a=atan(p.y,p.x);e+=(.07*sin(a*5.+k*20.)+.04*sin(a*11.+k*50.))*big;}r/=e;if(r>1.)discard;vec3 n=vec3(p,sqrt(max(0.,1.-r*r)));float l=.52+.50*max(dot(n,normalize(vec3(-.35,.75,.45))),0.);gl_FragColor=vec4(fogged(mix(vec3(.36,.50,.24),vec3(.56,.64,.31),k)*l*1.25,d),1.);}`
   });
 
   /* ---- parks, woods and lakes are painted into two maps the ground shader reads: one wide, one sharp for the centre ---- */
@@ -69,19 +73,20 @@ gl_FragColor=vec4(fogged(c,d),city*mix(solid,1.,smoothstep(edge*.4,edge*.8,d))*s
   }
 
   const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-  function builder() { return { p: [], g: [], ix: [], b: [1e9, -1e9, 1e9, -1e9, 0] }; }
+  function builder() { return { p: [], g: [], ix: [], wx: [], wf: [], b: [1e9, -1e9, 1e9, -1e9, 0] }; }
   /* a mesh that rises out of the ground over the second or so after it first appears */
-  const rise = (m, life = { born: 0 }) => { m.onBeforeRender = (r, s, c, g, mat) => { const now = performance.now(); life.born = life.born || now; const k = Math.min(1, (now - life.born) / 1400), v = 1 - (1 - k) ** 3; mat.uniforms.grow.value = v; mat.uniformsNeedUpdate = true; }; return m; };
-  /* detailed buildings far enough to be fully solid need no depth pass first: cells wholly past `clear` are drawn once, the rest as before */
-  const clear = () => S.city.value > .995 ? S.edge.value * .8 : 1e9, SOLID = { b: surface(0, true), s: surface(1, true) }; for (const m of Object.values(SOLID)) Object.assign(m, { depthWrite: true, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
-  const EDGE = { far: () => S.edge.value }, REACH = { b: { far: clear },  s: { far: () => Math.min(clear(), S.edge.value) }, f: { near: () => S.edge.value * .78 }, r: { far: () => 16000 }, t: { far: () => S.treeEdge.value } };
+  const rise = (m, life = { born: 0 }) => { m.onBeforeRender = (r, s, c, g, mat) => { const now = performance.now(); life.born = life.born || now; const k = Math.min(1, (now - life.born) / 1400), v = 1 - (1 - k) ** 3; mat.uniforms.grow.value = v; if (mat.at !== v) { mat.at = v; mat.uniformsNeedUpdate = true; } }; return m; };
+  /* which cells each look is for: see-through ends at `clear`, the dissolve runs from `melt` to `edge` */
+  const clear = () => S.city.value > .995 ? S.edge.value * .8 : 1e9, edge = () => S.edge.value, melt = () => S.edge.value * .78, gone = () => S.city.value > .995 ? S.edge.value : 1e9, REACH = { r: { far: () => 16000 }, t: { far: () => S.treeEdge.value } };
+  const PARTS = { b: [['near', { far: clear }], ['solid', { past: clear }]], s: [['near', { far: edge, within: melt }], ['edge', { far: () => Math.min(clear(), edge()), beyond: melt }], ['fade', { past: clear, far: edge, beyond: melt }]], f: [['block', { near: melt, far: gone }], ['far', { past: gone }]] };
+  function letGo() { this.array = null; }                              // once the graphics card has it; out here, so it does not keep a whole tile's arrays alive
   function flush(t, kind) {
-    if (!t.ix.length) return; const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(t.p, 3)); geo.setAttribute('gc', new THREE.Float32BufferAttribute(t.g, 2)); geo.setIndex(t.ix);
+    if (!t.p.length) return; const roofs = t.ix.length / 3, face = new Uint8Array(roofs + t.wf.length); face.set(t.wf, roofs); for (const i of t.wx) t.ix.push(i); const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(t.p, 3)); geo.setAttribute('gc', new THREE.Float32BufferAttribute(t.g, 2)); geo.setIndex(t.ix);
     const [x0, x1, z0, z1, top] = t.b, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, R = Math.hypot(x1 - x0, z1 - z0) / 2; geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 300, cz), Math.hypot(R, 700 + top));
     /* the shaders leave out detailed buildings beyond `edge` and blocks nearer than where the dissolve begins, so those cells can go unseen */
-    cut(geo, kind === 's' ? 200 : kind === 'f' ? 500 : 400, { step: kind === 'f' ? 30 : 3, front: true, g: i => t.g[i * 2], h: i => t.p[i * 3 + 1], ...REACH[kind] });
-    const life = { born: 0 }, m = LOOK[kind].map((look, i) => { const o = cells(rise(new THREE.Mesh(geo, look), life)); o.renderOrder = kind === 'f' ? 6 : 6 + i; scene.add(o); return o; });
-    if (SOLID[kind]) { const o = cells(rise(new THREE.Mesh(twin(geo, { past: clear, ...(kind === 's' && EDGE) }), SOLID[kind]), life)); o.renderOrder = 7; scene.add(o); m.push(o); }
+    cut(geo, kind === 's' ? 200 : kind === 'f' ? 500 : 400, { face, front: true, g: i => t.g[i * 2], h: i => t.p[i * 3 + 1] });
+    const life = { born: 0 }, m = PARTS[kind].map(([look, limits], i) => { const o = cells(rise(new THREE.Mesh(twin(geo, limits), LOOK[look]), life)); o.renderOrder = 6 + i * .01; scene.add(o); return o; });
+    for (const a of [geo.attributes.position, geo.attributes.gc, geo.index]) a.onUpload(letGo);
     tiles.push({ m, cx, cz, R, kind });
   }
   /* stand-in for a distant building: a box of the same area on the rectangle that fits its outline best */
@@ -91,7 +96,7 @@ gl_FragColor=vec4(fogged(c,d),city*mix(solid,1.,smoothstep(edge*.4,edge*.8,d))*s
     for (const [dx, dy, l] of sides) { if (l < .1) continue; const u = dx / l, v = dy / l; let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9; for (const p of q) { const a = p.x * u + p.y * v, b = p.y * u - p.x * v; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); } const s = (a1 - a0) * (b1 - b0); if (s < best) { best = s; B = [u, v, a0, a1, b0, b1]; } }
     if (!B) return; const [u, v, a0, a1, b0, b1] = B, f = Math.sqrt(Math.min(1, area / best)) / 2, ca = (a0 + a1) / 2, cb = (b0 + b1) / 2, la = (a1 - a0) * f, lb = (b1 - b0) * f, base = t.p.length / 3;
     for (const [s, r] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const a = ca + s * la, b = cb + r * lb, x = a * u - b * v, y = a * v + b * u; t.b[0] = Math.min(t.b[0], x); t.b[1] = Math.max(t.b[1], x); t.b[2] = Math.min(t.b[2], -y); t.b[3] = Math.max(t.b[3], -y); for (const z of [0, h]) { t.p.push(x, z, -y); t.g.push(gz, col); } }
-    t.b[4] = Math.max(t.b[4], h); for (let i = 0; i < 4; i++) { const a = base + i * 2, b = base + (i + 1) % 4 * 2; t.ix.push(a, b, a + 1, b, b + 1, a + 1); } t.ix.push(base + 1, base + 3, base + 5, base + 1, base + 5, base + 7);
+    t.b[4] = Math.max(t.b[4], h); for (const [i, x, y] of [[0, v, -u], [1, u, v], [2, -v, u], [3, -u, -v]]) { const a = base + i * 2, b = base + (i + 1) % 4 * 2, f = eighth(x, y); t.wx.push(a, b, a + 1, b, b + 1, a + 1); t.wf.push(f, f); } t.ix.push(base + 1, base + 3, base + 5, base + 1, base + 5, base + 7);
   }
   /* ---- main-line railway tracks: a strip along every mapped line, resting on the ground or, beside the big stations, on a viaduct ----
      Same widths, colours and see-through as the tracks inside the station models, so one runs on into the other. */
@@ -155,9 +160,9 @@ gl_FragColor=vec4(fogged(c,d),city*mix(solid,1.,smoothstep(edge*.4,edge*.8,d))*t
       }
       const eave = roof ? Math.max(lo + .3, h - rh) : h; t.b[4] = Math.max(t.b[4], h); let first = 0;
       rings.forEach((q, r) => {
-        const base = t.p.length / 3; if (!r) first = base;
+        const base = t.p.length / 3, out = (q.reduce((a, v, i) => { const w = q[(i + 1) % q.length]; return a + v.x * w.y - w.x * v.y; }, 0) > 0) === !r ? 1 : -1; if (!r) first = base;       // out: which side of the outline is open air
         for (const v of q) { V(v.x, v.y, lo, lo === 0 && gz > .5 ? Math.min(gz, ground(v.x, v.y)) : gz); V(v.x, v.y, eave, gz); }
-        for (let i = 0; i < q.length; i++) { const a = base + i * 2, b = base + ((i + 1) % q.length) * 2; t.ix.push(a, b, a + 1, b, b + 1, a + 1); }
+        for (let i = 0; i < q.length; i++) { const a = base + i * 2, j = (i + 1) % q.length, b = base + j * 2; if (lo > 0) t.ix.push(a, b, a + 1, b, b + 1, a + 1); else { const f = eighth((q[j].y - q[i].y) * out, (q[i].x - q[j].x) * out); t.wx.push(a, b, a + 1, b, b + 1, a + 1); t.wf.push(f, f); } }       // raised parts can be seen into from below: keep all their walls
       });
       const q = rings[0], k = q.length, topOf = i => first + i * 2 + 1, cx = q.reduce((a, v) => a + v.x, 0) / k, cy = q.reduce((a, v) => a + v.y, 0) / k;
       if (roof === 1) { const c = V(cx, cy, h, gz); for (let i = 0; i < k; i++) t.ix.push(topOf(i), topOf((i + 1) % k), c); }
@@ -198,7 +203,7 @@ gl_FragColor=vec4(fogged(c,d),city*mix(solid,1.,smoothstep(edge*.4,edge*.8,d))*t
   return {
     load, tiles, done, loaded: false, rails: false, range: matchMedia('(hover:none)').matches ? .55 : 1, opt, S,
     update(cam, under, dt) {
-      const want = opt.on ? 1 - under : 0; S.city.value += (want - S.city.value) * (1 - Math.exp(-dt * 5)); const show = S.city.value > .02, edge = S.edge.value = (opt.far ? 4600 : 5600) * TubeCity.range, trees = S.treeEdge.value = 7000 * TubeCity.range;
+      const want = opt.on ? 1 - under : 0; S.city.value += (want - S.city.value) * (1 - Math.exp(-dt * 5)); const show = snap.visible = S.city.value > .02, edge = S.edge.value = (opt.far ? 4600 : 5600) * TubeCity.range, trees = S.treeEdge.value = 7000 * TubeCity.range;
       for (const t of tiles) {
         const flat = Math.hypot(t.cx - cam.position.x, t.cz - cam.position.z), v = show && (t.kind === 's' ? flat - t.R < edge : t.kind === 't' ? flat - t.R < trees : t.kind === 'r' ? flat - t.R < 16000 : t.kind === 'e' ? flat - t.R < 2500 : t.kind === 'f' ? opt.far && flat - t.R < 38000 && Math.hypot(flat, cam.position.y) + t.R > edge * .78 : flat - t.R < 38000);
         for (const m of t.m) m.visible = v;
