@@ -9,6 +9,7 @@ const CRUISE = 180, SPRINT = 4, TOP = 1.7;                                     /
 let gl;
 try { gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
 catch (e) { $('load').textContent = 'This needs WebGL, which this browser has turned off or does not support.'; throw e; }
+TubeWorld.hook(gl.getContext());
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); $('load').textContent = 'The graphics card reset. Reload the page to carry on.'; $('load').classList.remove('gone'); });
 const cam = new THREE.PerspectiveCamera(62, 1, .4, 90000);
 
