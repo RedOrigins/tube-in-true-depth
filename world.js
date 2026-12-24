@@ -27,10 +27,49 @@ const TubeWorld = (() => {
   /* line colours seen from above: tunnels mark their pixels with 2, and ground and water are drawn in two goes, thinner over those pixels */
   const above = [], marks = { stencilWrite: true, stencilRef: 2, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp };
   const cover = (geo, mat, order) => {
-    Object.assign(mat, { stencilWrite: true, stencilRef: 2, stencilFunc: THREE.NotEqualStencilFunc }); const m = add(geo, mat, order), thin = mat.clone(); thin.uniforms = mat.uniforms; thin.defines = { THIN: 1 }; thin.stencilFunc = THREE.EqualStencilFunc; add(geo, thin, order); return m;
+    Object.assign(mat, { stencilWrite: true, stencilRef: 2, stencilFunc: THREE.NotEqualStencilFunc }); const m = add(geo, mat, order), thin = mat.clone(); thin.uniforms = mat.uniforms; thin.defines = { THIN: 1 }; thin.stencilFunc = THREE.EqualStencilFunc; const o = add(geo, thin, order); if (geo.cells) { cells(m); cells(o); } return m;
   };
   const add = (geo, mat, order, Kind = THREE.Mesh) => { const m = new Kind(geo, mat); m.frustumCulled = false; m.renderOrder = order; scene.add(m); return m; };
   const buffer = (parts, index) => { const g = new THREE.BufferGeometry(); for (const [n, a, s] of parts) g.setAttribute(n, new THREE.Float32BufferAttribute(a, s)); if (index) g.setIndex(index); return g; };
+
+  /* ---- drawing only what is in view ----
+     cut() sorts a geometry's triangles into square cells, each with a tight box that follows the height stretch. Every frame the cells outside the view,
+     or outside the distances where the shader shows anything at all, are left out; what remains goes to the graphics card as one multi-draw call. */
+  let stamp = 0, eye = null, north = false, next = null; scene.onBeforeRender = (r, s, cam) => { stamp++; eye = cam.position; north = cam.matrixWorld.elements[10] > 0; next = null; };
+  const none = () => 0, always = () => 1e9, faded = () => 18000, split = () => 2500, NEAR = { far: split }, FAR = { past: split };
+  function cut(geo, size, { g = none, h = none, pad = 1, wide = 0, near = none, far = always, past = null, step = 3, front = false }) {
+    const p = geo.attributes.position.array, ix = geo.index ? geo.index.array : Uint32Array.from({ length: p.length / 3 }, (_, i) => i), n = ix.length / step; let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (let i = 0; i < p.length; i += 3) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 2]); z1 = Math.max(z1, p[i + 2]); }
+    const nx = Math.floor((x1 - x0) / size) + 1, ids = new Int32Array(nx * (Math.floor((z1 - z0) / size) + 1)).fill(-1), keys = [], of = new Uint32Array(n), len = [], box = [], seen = new Int32Array(p.length / 3).fill(-1);
+    for (let t = 0; t < n; t++) {
+      const v = ix[t * step] * 3, key = Math.floor((p[v + 2] - z0) / size) * nx + Math.floor((p[v] - x0) / size); let c = ids[key]; if (c < 0) { ids[key] = c = len.length; keys.push(key); len.push(0); box.push([1e9, -1e9, 1e9, -1e9, 1e9, -1e9, 1e9, -1e9]); } of[t] = c; len[c]++;
+      for (let k = 0, b = box[c]; k < step; k++) { const i = ix[t * step + k]; if (seen[i] === c) continue; seen[i] = c; const x = p[i * 3], z = p[i * 3 + 2], G = g(i), Y = h(i); if (x < b[0]) b[0] = x; if (x > b[1]) b[1] = x; if (z < b[2]) b[2] = z; if (z > b[3]) b[3] = z; if (G < b[4]) b[4] = G; if (G > b[5]) b[5] = G; if (Y < b[6]) b[6] = Y; if (Y > b[7]) b[7] = Y; }
+    }
+    const order = len.map((_, i) => i).sort((a, b) => keys[a] - keys[b]), at = [], start = []; let o = 0; for (const c of order) { start.push(o); at[c] = o; o += len[c] * step; }
+    const out = new (p.length / 3 > 65535 ? Uint32Array : Uint16Array)(ix.length); for (let t = 0; t < n; t++) { const c = of[t]; for (let k = 0; k < step; k++) out[at[c]++] = ix[t * step + k]; }
+    geo.setIndex(new THREE.BufferAttribute(out, 1)); geo.boundingSphere = geo.boundingSphere || new THREE.Sphere(new V3(), 1e9);
+    geo.cells = { n: order.length, box: new Float32Array(order.flatMap(c => box[c])), start, len: order.map(c => len[c] * step), pad, wide, near, far, past, front, size: out.BYTES_PER_ELEMENT, counts: new Int32Array(order.length), offs: new Int32Array(order.length), spans: 0, at: -1 }; return geo;
+  }
+  function cull(geo, planes) {
+    const c = geo.cells; if (c.at === stamp) return c.spans > 0; c.at = stamp; const b = c.box, vx = U.vex.value, near = c.near(), far = c.far(), past = c.past ? c.past() : -1, { x: X, y: Y, z: Z } = eye; let s = 0, end = -1, sum = 0;
+    const back = c.front && north;                                   // rows run north to south, so solid things are drawn nearest first whichever way you look
+    cell: for (let j = 0; j < c.n; j++) {
+      const i = back ? c.n - 1 - j : j, q = i * 8;
+      let x0 = b[q], x1 = b[q + 1], z0 = b[q + 2], z1 = b[q + 3], y0 = b[q + 4] * vx + b[q + 6], y1 = b[q + 5] * vx + b[q + 7]; const fx = Math.max(X - x0, x1 - X), fy = Math.max(Y - y0, y1 - Y), fz = Math.max(Z - z0, z1 - Z), most = Math.sqrt(fx * fx + fy * fy + fz * fz); if (most < near) continue;
+      const pad = c.pad + c.wide * most, dx = Math.max(0, x0 - X, X - x1), dy = Math.max(0, y0 - Y, Y - y1), dz = Math.max(0, z0 - Z, Z - z1); away = Math.sqrt(dx * dx + dy * dy + dz * dz); if (away > far || away <= past) continue;
+      for (const { normal: m, constant: k } of planes) if (m.x * (m.x > 0 ? x1 : x0) + m.y * (m.y > 0 ? y1 : y0) + m.z * (m.z > 0 ? z1 : z0) + k < -pad) continue cell;
+      if ((back ? c.start[i] + c.len[i] : c.start[i]) === end) { c.counts[s - 1] += c.len[i]; if (back) c.offs[s - 1] = c.start[i] * c.size; } else { c.offs[s] = c.start[i] * c.size; c.counts[s++] = c.len[i]; } end = back ? c.start[i] : c.start[i] + c.len[i]; sum += c.len[i];
+    }
+    c.spans = s; geo.setDrawRange(0, sum); return s > 0;
+  }
+  /* the same triangles with other limits */
+  function twin(geo, limits) { const o = new THREE.BufferGeometry(), c = geo.cells; for (const k in geo.attributes) o.setAttribute(k, geo.attributes[k]); o.setIndex(geo.index); o.boundingSphere = geo.boundingSphere; o.cells = { ...c, near: none, far: always, past: null, ...limits, counts: new Int32Array(c.n), offs: new Int32Array(c.n), at: -1 }; return o; }
+  const whole = THREE.Frustum.prototype.intersectsObject; THREE.Frustum.prototype.intersectsObject = function (o) { return o.geometry.cells ? cull(o.geometry, this.planes) : whole.call(this, o); };
+  const cells = m => { const f = m.onBeforeRender; m.frustumCulled = true; m.onBeforeRender = (...a) => { next = m.geometry.cells; f.apply(m, a); }; return m; };
+  /* three.js asks for one run of triangles from the start of the buffer; hand over the visible runs instead (their lengths add up to the same number) */
+  function hook(ctx) {
+    const one = ctx.drawElements.bind(ctx), ext = ctx.getExtension('WEBGL_multi_draw');
+    ctx.drawElements = (mode, count, type, off) => { const c = next; next = null; if (!c) one(mode, count, type, off); else if (ext && c.spans > 1) ext.multiDrawElementsWEBGL(mode, c.counts, 0, type, c.offs, 0, c.spans); else for (let i = 0; i < c.spans; i++) one(mode, c.counts[i], type, c.offs[i]); };
+  }
 
   /* ---- sky above, clay below ---- */
   const sky = add(new THREE.SphereGeometry(1, 32, 24), new THREE.ShaderMaterial({
@@ -57,7 +96,7 @@ gl_FragColor=vec4(mix(a,b,under)+(h(gl_FragCoord.xy)-.5)/200.,1.);}` }), -10);
       if (!quad(i, j - 1)) { pt(i, j); pt(i + 1, j); } if (!quad(i, j + 1)) { pt(i, j + 1); pt(i + 1, j + 1); }
       if (!quad(i - 1, j)) { pt(i, j); pt(i, j + 1); } if (!quad(i + 1, j)) { pt(i + 1, j); pt(i + 1, j + 1); }
     }
-    surface = cover(buffer([['position', p, 3], ['slope', sl, 2]], ix), new THREE.ShaderMaterial({
+    surface = cover(cut(buffer([['position', p, 3], ['slope', sl, 2]], ix), 1600, { g: i => p[i * 3 + 1] }), new THREE.ShaderMaterial({
       uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide, extensions: { derivatives: true },
       vertexShader: 'uniform float vex;attribute vec2 slope;varying vec3 wp,n;void main(){n=vec3(-slope.x*vex,1.,-slope.y*vex);wp=vec3(position.x,position.y*vex,position.z);gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}',
       fragmentShader: `uniform float under,streets,show;uniform sampler2D landA,landB;uniform vec4 landAr,landBr;varying vec3 wp,n;${FOG}${SUN}
@@ -82,7 +121,7 @@ gl_FragColor=vec4(fogged(c,d),a*smoothstep(1.,25.,d));}` }), 1);
     edges = add(buffer([['position', e, 3]]), line('#5b4630', '#8a6444', .9), 3, THREE.LineSegments);
     const q = [], v = (x, y) => q.push(x, ground(x, y) + .6, -y);
     for (const s of D.streets) for (let i = 2; i < s.length; i += 2) { v(s[i - 2], s[i - 1]); v(s[i], s[i + 1]); }
-    streets = add(buffer([['position', q, 3]]), line('#fffdf6', '#a07a58', .8, 9000), 3, THREE.LineSegments);
+    streets = cells(add(cut(buffer([['position', q, 3]]), 1000, { g: i => q[i * 3 + 1], step: 2, pad: 20, far: faded }), line('#fffdf6', '#a07a58', .8, 9000), 3, THREE.LineSegments));       // the shader fades them out by 18 km
   }
 
   /* ---- the Thames ---- */
@@ -150,15 +189,17 @@ gl_FragColor=vec4(fogged(c,d),a*smoothstep(2.,30.,d));}` });
         return [p[0], p[2], -p[1], (b[0] - a[0]) / l, -(b[1] - a[1]) / l, along, st];
       });
       chains.push({ ls, r, p: C, x: (box[0] + box[1]) / 2, z: (box[2] + box[3]) / 2, R: Math.hypot(box[1] - box[0], box[3] - box[2]) / 2 });
-      for (let s = 0; s < ring.length - 1; s += 60) {                // pieces go into 5 km tiles so off-screen ones are skipped
-        const part = ring.slice(s, s + 61), m = part[part.length >> 1], key = Math.floor(m[0] / 5000) + ',' + Math.floor(m[2] / 5000);
-        if (!tiles.has(key)) tiles.set(key, { pos: [], dir: [], tube: [], ids: [], kind: [], ix: [], b: [1e9, -1e9, 1e9, -1e9] });
+      for (let s = 0; s < ring.length - 1; s += 60) {                // pieces go into big tiles; cut() finds the visible parts of each
+        const part = ring.slice(s, s + 61), m = part[part.length >> 1], key = Math.floor(m[0] / 40000) + ',' + Math.floor(m[2] / 40000);
+        if (!tiles.has(key)) tiles.set(key, { pos: [], dir: [], tube: [], ids: [], kind: [], ix: [], fx: [], top: [], ftop: [], b: [1e9, -1e9, 1e9, -1e9] });
         const t = tiles.get(key); let base = t.pos.length / 3;
         part.forEach((q, i) => {
           for (let k = 0; k <= SIDES; k++) { t.pos.push(q[0], q[1], q[2]); t.dir.push(q[3], q[4]); t.tube.push(k / SIDES, q[5]); t.ids.push(ls[0], ls[1 % ls.length], ls[2 % ls.length]); t.kind.push(cls === 'U' ? 1 : 0, r, q[6]); }
-          if (i) for (let k = 0; k < SIDES; k++) { const n = SIDES + 1, v = base + i * n + k; t.ix.push(v - n, v, v - n + 1, v, v + 1, v - n + 1); }
           t.b = [Math.min(t.b[0], q[0]), Math.max(t.b[1], q[0]), Math.min(t.b[2], q[2]), Math.max(t.b[3], q[2])];
         });
+        /* in lengths of four rings; far off, where a tunnel is only a few pixels thick, every other ring and side will do */
+        const n = SIDES + 1, last = part.length - 1, tube = (out, i, rings, sides, end) => { for (let j = i; j < i + 4; j += rings) for (let k = 0; k < end; k += sides) { const a = base + Math.min(j, last) * n + k, b = base + Math.min(j + rings, last) * n + k; out.push(a, b, a + sides, b, b + sides, a + sides); } };
+        for (let i = 0; i < last; i += 4) { tube(t.ix, i, 1, 1, SIDES); tube(t.fx, i, 2, 2, SIDES); tube(t.top, i, 1, 2, SIDES / 2); tube(t.ftop, i, 2, 2, SIDES / 2); }
       }
     }
     /* PASS 0: the tunnels themselves, marked in the stencil so the ground and water can thin out over them. PASS 1: their colours once more over
@@ -211,10 +252,11 @@ gl_FragColor=vec4(fogged(o,d*(1.-glow*.35)),1.);
     const mat = paint(0, marks), walls = paint(1, { transparent: true, depthWrite: false, depthFunc: THREE.GreaterDepth, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.EqualStencilFunc });       // city.js marks the pixels that buildings cover with 1
     for (const t of tiles.values()) {
       const g = buffer([['position', t.pos, 3], ['dir', t.dir, 2], ['tube', t.tube, 2], ['ids', t.ids, 3], ['kind', t.kind, 3]], t.ix), hx = (t.b[1] - t.b[0]) / 2, hz = (t.b[3] - t.b[2]) / 2;
-      g.boundingSphere = new THREE.Sphere(new V3(t.b[0] + hx, 450, t.b[2] + hz), Math.hypot(hx, hz, 900) + 150); add(g, mat, 0).frustumCulled = true;
-      const top = new THREE.BufferGeometry(), n = SIDES + 1, ix = []; for (const k in g.attributes) top.setAttribute(k, g.attributes[k]); top.boundingSphere = g.boundingSphere;
-      for (let i = 0; i < t.ix.length; i += SIDES * 6) for (let k = 0, v = t.ix[i + 1]; k < SIDES / 2; k += 2) ix.push(v + k - n, v + k, v + k - n + 2, v + k, v + k + 2, v + k - n + 2);
-      top.setIndex(ix); const o = add(top, walls, 7.5); o.frustumCulled = true; above.push(o);
+      g.boundingSphere = new THREE.Sphere(new V3(t.b[0] + hx, 450, t.b[2] + hz), Math.hypot(hx, hz, 900) + 150); const put = (ix, step, material, order, limits, like) => {        // like: the close-up version, whose cells and boxes the far one shares so that exactly one of them is drawn
+        const o = new THREE.BufferGeometry(); for (const k in g.attributes) o.setAttribute(k, g.attributes[k]); o.setIndex(ix); o.boundingSphere = g.boundingSphere; cut(o, 700, { g: i => t.pos[i * 3 + 1], pad: 8, wide: .0047, step, front: true, ...limits }); if (like) o.cells.box = like.cells.box; return cells(add(o, material, order));
+      };
+      const a = put(t.ix, SIDES * 24, mat, 0, NEAR), b = put(t.top, SIDES * 6, walls, 7.5, NEAR); put(t.fx, SIDES * 6, mat, 0, FAR, a.geometry); above.push(b, put(t.ftop, SIDES * 3, walls, 7.5, FAR, b.geometry));
+      for (const k in t) t[k] = null;                                  // plain arrays, no longer needed
     }
   }
 
@@ -254,7 +296,7 @@ gl_FragColor=vec4(fogged(o,d*(1.-glow*.35)),1.);
 
   const DAY = new THREE.Color('#d3e6f0'), CLAY = new THREE.Color('#2b1c14');
   return {
-    D, T, U, scene, ground, chains, stations, addRiver, addCanals, markList, addMark, onMark: f => heard.push(f), RAIL, clamp, mix,
+    D, T, U, scene, ground, chains, stations, addRiver, addCanals, markList, addMark, cut, twin, cells, hook, onMark: f => heard.push(f), RAIL, clamp, mix,
     show(k, on) { if (k === 'streets') { streets.visible = on; U.streets.value = on ? 1 : 0; } },
     update(under) { const on = under < .98 && U.show.value > .01; for (const o of above) o.visible = on; U.fogc.value.copy(DAY).lerp(CLAY, under); U.fog.value = mix(15000, 5200, under); }
   };

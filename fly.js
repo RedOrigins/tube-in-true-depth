@@ -9,17 +9,18 @@ const CRUISE = 180, SPRINT = 4, TOP = 1.7;                                     /
 let gl;
 try { gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
 catch (e) { $('load').textContent = 'This needs WebGL, which this browser has turned off or does not support.'; throw e; }
+TubeWorld.hook(gl.getContext());
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); $('load').textContent = 'The graphics card reset. Reload the page to carry on.'; $('load').classList.remove('gone'); });
 const cam = new THREE.PerspectiveCamera(62, 1, .4, 90000);
 
 /* ---------- settings, remembered in this browser ---------- */
-const opt = { vex: 4, speed: 0, look: 1, names: true, streets: true, marks: true, far: true, glow: .7, solid: .75, invert: false };
+const opt = { vex: 4, speed: 0, look: 1, names: true, streets: true, marks: true, detail: true, far: true, glow: .7, solid: .75, invert: false };
 try { const s = JSON.parse(localStorage.getItem('tube-depth') || '{}'); for (const k in opt) if (typeof s[k] === typeof opt[k]) opt[k] = s[k]; } catch (e) { /* defaults */ }
 opt.vex = clamp(opt.vex, 1, 8); opt.speed = clamp(opt.speed, -1, TOP); opt.look = clamp(opt.look, .3, 3); opt.solid = clamp(opt.solid, .1, 1); opt.glow = clamp(opt.glow, 0, 1);
 function apply(save) {
   for (const k in opt) { const i = $('s-' + k); if (i.type === 'checkbox') i.checked = opt[k]; else i.value = opt[k]; }
   $('o-vex').textContent = '×' + opt.vex; $('o-speed').textContent = Math.round(CRUISE * 10 ** opt.speed) + ' m/s'; $('o-look').textContent = '×' + opt.look.toFixed(1);
-  TubeWorld.show('streets', opt.streets); TubeCity.opt.on = opt.marks; TubeCity.opt.far = opt.far; TubeCity.S.solid.value = opt.solid; TubeWorld.U.show.value = opt.glow; $('o-glow').textContent = Math.round(opt.glow * 100) + '%'; $('o-solid').textContent = Math.round(opt.solid * 100) + '%';
+  TubeWorld.show('streets', opt.streets); TubeCity.opt.on = opt.marks; TubeCity.opt.far = opt.far; TubeDetail.opt.on = opt.detail; TubeCity.S.solid.value = opt.solid; TubeWorld.U.show.value = opt.glow; $('o-glow').textContent = Math.round(opt.glow * 100) + '%'; $('o-solid').textContent = Math.round(opt.solid * 100) + '%';
   if (save) try { localStorage.setItem('tube-depth', JSON.stringify(opt)); } catch (e) { /* private window */ }
 }
 for (const k in opt) $('s-' + k).addEventListener('input', e => { opt[k] = e.target.type === 'checkbox' ? e.target.checked : +e.target.value; apply(true); });
@@ -232,7 +233,7 @@ function step(dt) {
   cam.position.set(fly.x, fly.y * vx, fly.z); fwd.set(Math.sin(fly.yaw) * Math.cos(fly.pitch), Math.sin(fly.pitch), Math.cos(fly.yaw) * Math.cos(fly.pitch)); cam.lookAt(P.copy(cam.position).add(fwd));
   fly.fov += ((W < HH ? 76 : 62) + (fly.sprint && !calm ? 13 : 0) - fly.fov) * ease(5, dt); cam.fov = fly.fov;
   const h = cam.position.y - ground(fly.x, -fly.z) * vx; cam.near = clamp(h * .06, .4, 12); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
-  under += ((h < 0 ? 1 : 0) - under) * ease(7, dt); U.under.value = under; stage.classList.toggle('under', under > .5); TubeWorld.update(under); TubeCity.update(cam, under, dt);
+  under += ((h < 0 ? 1 : 0) - under) * ease(7, dt); U.under.value = under; stage.classList.toggle('under', under > .5); TubeWorld.update(under); TubeCity.update(cam, under, dt); TubeDetail.update(cam, under);
   // highlight fades between lines instead of snapping
   const target = aim && aim.ls ? aim.ls : null, same = (v, l) => l && v.x === l[0] && v.y === l[1 % l.length] && v.z === l[2 % l.length], fade = (v, amt, l, r) => { if (l && !same(v.value, l) && amt.value < .08) v.value.set(l[0], l[1 % l.length], l[2 % l.length]); amt.value += ((same(v.value, l) ? 1 : 0) - amt.value) * ease(r, dt); };
   fade(U.hov, U.hovA, target, 14); fade(U.sel, U.selA, selected, 9);

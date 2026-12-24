@@ -28,6 +28,7 @@ On a touchscreen: use the pad to move, drag to look, tap a station or tunnel.
 - `index.html`, `style.css`: page and interface
 - `world.js`: builds the scene (sky, ground, river, tunnels, stations) and its shaders
 - `city.js`: draws the city above ground from `surface/s1.js` to `s8.js`, one file per section of the map, and main-line tracks from `surface/rails.js`
+- `detail.js`: street-level detail near the camera (roofs, roads, trees, street furniture, cars) from `detail/*.js`, loaded and thrown away as you fly
 - `fly.js`: flying, aiming, labels, maps, settings
 - `data.js`: generated data; do not edit by hand
 - `tools/elizabeth.py`: works out the Elizabeth line's tracks, stations and estimated depths
@@ -35,6 +36,7 @@ On a touchscreen: use the pad to move, drag to look, tap a station or tunnel.
 - `tools/terrain.py`: repairs the ground grid: false pits, holes in the land, level sites
 - `tools/fetch_overture.py`, `tools/surface.py`: download and build the city; landmarks are refined in `tools/sections/`
 - `tools/rails.py`: main-line tracks for the whole map, laid on the station models' decks and the Thames railway bridges (run it after changing a station's `join`)
+- `tools/detail.py`: packs the street-level detail into `detail/` (run it after `tools/surface.py`, whose blocks the roofs sit on)
 - `tests/smoke.js`: browser test, run with `node tests/smoke.js` (needs Playwright and Chromium)
 
 ## Rebuild the data
@@ -58,6 +60,16 @@ Then rebuild the city (one command per section, 1 to 8):
 python3 tools/surface.py 4 overture
 python3 tools/rails.py overture
 ```
+Then the street-level detail (`roofs` once per section, 1 to 8, and `pack` last):
+```bash
+mkdir -p work && python3 tools/detail.py streets overture work
+```
+```bash
+for n in 1 2 3 4 5 6 7 8; do python3 tools/detail.py roofs $n overture work; done
+```
+```bash
+python3 tools/detail.py pack work
+```
 Needs Python 3.8+ with numpy, pyarrow, shapely 2.1+, pyproj and pillow.
 
 ## What is measured and what is not
@@ -65,6 +77,7 @@ Needs Python 3.8+ with numpy, pyarrow, shapely 2.1+, pyproj and pillow.
 - **Interpolated:** tunnel level between platforms.
 - **Pinned to the ground:** open-air and shallow stations, which can sit a few metres off TfL's figure.
 - **City:** real building outlines from Overture Maps, true to scale while the ground follows the height stretch. Where no height is recorded it is estimated, and small neighbours are merged into blocks. Colours and windows are invented, and some landmarks and bridge details are drawn by hand.
+- **Street level:** roads, crossings, walls, fences, hedges, trees and street furniture stand where OpenStreetMap has them. House roofs sit on real house outlines, but their shape, chimneys and dormers are guessed. Parked cars, traffic, rooftop plant and the street lamps that nobody has mapped are placed by rule.
 - **Drawn:** linings and lights. Distant tunnels are thickened so they stay visible.
 - **Viaducts:** where the source lets open-air track dip into a valley or a river, it is held up at 1 in 40 or less and drawn on brick arches; those heights are estimates.
 - **Elizabeth line:** track positions are mapped, but depths are published estimates (sources in `tools/elizabeth.py`), joined by straight slopes to each tunnel mouth.
