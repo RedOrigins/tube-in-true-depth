@@ -12,7 +12,7 @@ const TubeDetail = (() => {
     if (Math.min(a, b, e, d) === -32768) return 20; return (u + v < 1 ? a + u * (b - a) + v * (e - a) : d + (1 - u) * (e - d) + (1 - v) * (b - d)) / 10;
   }
   /* how far each class of thing is drawn, in metres: 0 street clutter, 1 cars and lamps, 2 trees, walls and hedges, 3 roofs */
-  const REACH = [230, 480, 800, 1300], ROAD = 1300;
+  const REACH = [320, 700, 1150, 1900], ROAD = 1700;
   const S = { ...U, city: TubeCity.S.city, solid: TubeCity.S.solid, reach: { value: new THREE.Vector4() }, road: { value: ROAD } };
   const FOG = 'uniform vec3 fogc;uniform float fog;vec3 fogged(vec3 c,float d){return mix(c,fogc,1.-exp(-d*d/(fog*fog)));}const vec3 SUN=vec3(-.52,.62,.58);';
 
@@ -32,12 +32,16 @@ c*=.52+.22*(.5+.5*N.y)+.5*l;if(mat>2.5&&mat<3.5)c=mix(c,vec3(.70,.84,.92),.25+.4
 gl_FragColor=vec4(fogged(c,d),city*veil*min(1.,solid*1.25)*smoothstep(1.5,9.,d));}`
   });
   /* roads: a: x, z, metres across, metres along; b: ground level, half width, class, lift. Pavements first, then the carriageways over them, then crossings */
-  const ROADV = `uniform float vex,road;attribute vec4 a,b;varying vec3 rp;varying vec2 at;varying float hw,kind,fade;
-void main(){vec4 q=a*.02;vec3 w=(modelMatrix*vec4(q.x,0.,q.y,1.)).xyz;w.y=b.x*.02*vex+b.w*.02;rp=w-cameraPosition;at=q.zw;hw=b.y*.02;kind=b.z;fade=1.-smoothstep(road*.7,road,length(rp));gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`;
-  const ROADF = `uniform float city,show,streets;varying vec3 rp;varying vec2 at;varying float hw,kind,fade;${FOG}
+  const ROADV = `uniform float vex,road;attribute vec4 a,b;varying vec3 rp;varying vec2 at;varying float hw,kind,fade,len;
+void main(){vec4 q=a*.02;len=b.w>1000.?(b.w-1000.)*.05:0.;vec3 w=(modelMatrix*vec4(q.x,0.,q.y,1.)).xyz;w.y=b.x*.02*vex+(b.w>1000.?.08:b.w*.02);rp=w-cameraPosition;at=q.zw;hw=b.y*.02;kind=b.z;fade=1.-smoothstep(road*.7,road,length(rp));gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`;
+  const ROADF = `uniform float city,show,streets;varying vec3 rp;varying vec2 at;varying float hw,kind,fade,len;${FOG}
 float line(float x,float w){float f=fwidth(x)+1e-4;return (1.-smoothstep(w-f*.5,w+f*.5,abs(x)))*min(1.,w*2./f);}
 void main(){float d=length(rp),k=floor(kind+.5),x=abs(at.x),near=1.-smoothstep(60.,160.,d);vec3 c;
-if(k>39.5)c=vec3(.95);
+if(k>59.5){c=k>60.5?vec3(.36,.55,.62):vec3(.50,.64,.34)*(1.+.05*sign(sin(at.y*.63)));      // a pitch: outline, halfway line, circle, boxes
+ float w=k>60.5?.05:.08;vec2 m=vec2(hw,len)-abs(at)-vec2(k>60.5?1.:2.);float r=length(at),q=line(m.x,w)*step(0.,m.y)+line(m.y,w)*step(0.,m.x)+line(at.y,w)*step(0.,m.x);
+ if(k<60.5){q+=line(r-9.15,w)+line(m.y-16.5,w)*step(x,20.)*step(0.,m.x)+line(x-20.,w)*step(0.,m.y)*step(m.y,16.5)*step(20.,hw-2.);}else q+=line(m.y-len*.45,w)*step(0.,m.x);c=mix(c,vec3(.96),clamp(q,0.,1.)*.9);}
+else if(k>49.5){float f=fwidth(at.y);c=mix(vec3(.55,.67,.36),vec3(.47,.60,.31),step(.5,fract(at.x*.37+at.y*.21))*near);}
+else if(k>39.5)c=vec3(.95);
 else if(k>19.5){c=vec3(.74,.72,.68);vec2 s=at/vec2(.9,.6),f=fwidth(s)+1e-4,g=smoothstep(vec2(.03),vec2(.03)+f,abs(fract(s)-.5)*-1.+.5);c*=1.-.13*near*(1.-g.x*g.y);c=mix(c,vec3(.60,.59,.57),line(x-hw+2.1,.09));}
 else if(k<7.5){c=k>6.5?vec3(.80,.76,.70):k>5.5?vec3(.50,.50,.51):vec3(.39,.40,.42);
  if(k<4.5){float mid=k<1.5?line(x-hw*.5,.07)+line(x,.1):line(x,.07);c=mix(c,vec3(.95),clamp(mid,0.,1.)*step(.45,fract(at.y/6.))*(1.-smoothstep(300.,700.,d)));}
@@ -81,6 +85,8 @@ gl_FragColor=vec4(fogged(c,d),a*fade*city*streets*smoothstep(1.,12.,d));}`;
     else { box(0, 0, 4.25 * s, 1.76, .28, .86, .97); paint(GLASS, 3); box(-.15, 0, 2.7 * s, 1.6, .86, 1.42, .66, .86); cls = 0; paint(CARS[h % CARS.length]); box(-.15, 0, 1.72 * s, 1.36, 1.42, 1.46); }
     cls = 0; paint(BLACK); for (const u of [-1.3, 1.3]) box(u, 0, .62, 1.8, 0, .6); paint(RED); box(-2.1 * s, 0, .08, 1.5, .6, .74); paint(WHITE); box(2.1 * s, 0, .08, 1.5, .55, .7);
   }
+  const SKIN = hex(0xe0b898, 0xc68e68, 0x8a5a3c, 0xf0cfb4), COAT = hex(0x2c3e5c, 0x7c2f36, 0x3b3b3f, 0xc9b28a, 0x4f6b52, 0xd8d5cd, 0x1f2126, 0xb8652f);
+  function person(h) { cls = 0; const t = 1.58 + (h & 7) * .04; paint(COAT[h >>> 3 & 7]); box(0, 0, .3, .24, 0, .82, 1); paint(COAT[h >>> 6 & 7]); box(0, 0, .46, .27, .8, t - .26, .8); paint(SKIN[h >>> 9 & 3]); box(0, 0, .2, .2, t - .25, t); }
   function bus() { cls = 1; paint(RED); box(0, 0, 11, 2.5, .3, 4.35, .985); paint(DARK, 3); box(0, 0, 10.4, 2.54, 1.15, 1.95); box(0, 0, 10.9, 2.54, 2.85, 3.6); cls = 0; paint(BLACK); box(3.4, 0, 1, 2.56, 0, 1); box(-3, 0, 1, 2.56, 0, 1); paint(WHITE); box(5.5, 0, .1, 1.6, 2.1, 2.5); }
   function lamp(h) { cls = 1; paint(DARK); const t = 6 + (h & 3) * .6; box(0, 0, .2, .2, 0, 1.2); box(0, 0, .13, .13, 1.2, t, .7); box(0, -.75, .1, 1.6, t - .1, t); cls = 0; paint(WHITE); box(0, -1.45, .26, .6, t - .16, t - .06); }
   const THING = {
@@ -168,16 +174,22 @@ gl_FragColor=vec4(fogged(c,d),a*fade*city*streets*smoothstep(1.,12.,d));}`;
     }
     return s;
   }
+  /* a flat patch on the ground, cut finely enough to follow it: centre, half sizes along u and v, turn */
+  function patch(kind, x, y, hu, hv, turn) {
+    const t = RI[0], c = Math.cos(turn), s = Math.sin(turn), nu = Math.max(1, Math.ceil(hu / 9)), nv = Math.max(1, Math.ceil(hv / 9)); t.room(nu * nv * 6); let b0 = 0;
+    for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const u = (i / nu * 2 - 1) * hu, v = (j / nv * 2 - 1) * hv, k = rv(x + u * c - v * s, y + u * s + v * c, v, u, hv, kind, 0); if (!i && !j) b0 = k; if (kind >= 60) RB.a[k * 4 + 3] = 1000 + hu * 20; if (i && j) { const a = b0 + (i - 1) * (nv + 1) + j - 1, d = a + nv + 1; t.a.set([a, d, a + 1, d, d + 1, a + 1], t.n); t.n += 6; } }
+  }
   /* parked cars, traffic and lamps along a road: always the same ones in the same places */
-  function* along(kind, p, len) {
-    const half = HALF[kind]; let s = 0, side = 0; const h0 = hash(p[0] * 50 + ox, p[1] * 50 + oy);
+  function* along(kind, p, len, crowd) {
+    const half = HALF[kind], busy2 = Math.round(crowd * [0, 12, 34, 26, 16, 8, 0, 60][kind]); let s = 0, side = 0; const h0 = hash(p[0] * 50 + ox, p[1] * 50 + oy);
     for (let i = 2; i < p.length; i += 2) {
       const x0 = p[i - 2], y0 = p[i - 1], dx = p[i] - x0, dy = p[i + 1] - y0, l = Math.hypot(dx, dy); if (l < .01) continue; const ux = dx / l, uy = dy / l, turn = Math.atan2(uy, ux);
       for (let k = Math.ceil(s / 5.8); k * 5.8 < s + l; k++) {
         const m = k * 5.8 - s, S1 = k * 5.8, h = hash(h0, k), x = x0 + ux * m, y = y0 + uy * m, put = (o, t) => { const X = x - uy * o, Y = y + ux * o; gz = land(X + ox, Y + oy); lift = .1; place(X, Y, turn + t); };
         if (kind > 3 && kind < 6 && S1 > 11 && S1 < len - 11) for (const e of [1, -1]) if (hash(h, e) % 100 < 58) { put(e * (half - 1.05), e > 0 ? Math.PI : 0); car(hash(h, e + 5)); }
         if (kind < 5 && kind && S1 > 9 && S1 < len - 9 && h % 6 === 0) { const e = h >>> 5 & 1 ? 1 : -1; put(e * half * (kind < 4 ? .42 : .2), e > 0 ? Math.PI : 0); if (kind < 4 && h % 7 === 0) bus(); else car(h >>> 3); }
-        if (k % 5 === 2 && len > 26) { side ^= 1; put((side ? 1 : -1) * (half + .55), side ? 0 : Math.PI); lamp(h); }
+        if (busy2 && S1 > 3 && S1 < len - 3) for (const e of [1, -1]) { const r = hash(h, e + 9); if (r % 100 < busy2) { put(kind === 7 ? e * half * (r >>> 8 & 63) / 70 : e * (half + .7 + (r >>> 8 & 15) / 14), (r >>> 12 & 3) * 1.5); person(r); } }
+        if (k % 5 === 2 && len > 26 && kind < 6) { side ^= 1; put((side ? 1 : -1) * (half + .55), side ? 0 : Math.PI); lamp(h); }
       }
       s += l; yield;
     }
@@ -192,9 +204,11 @@ gl_FragColor=vec4(fogged(c,d),a*fade*city*streets*smoothstep(1.,12.,d));}`;
     const own = [ox, oy], back = () => { [ox, oy] = own; }, lines = [], roads = [];
     for (let e = o + nr; o < e;) { const kind = q[o], n = q[o + 1], deck = q[o + 2] / 10, p = new Array(n * 2); for (let k = 0; k < n * 2; k++) p[k] = q[o + 3 + k] / 50; o += 3 + n * 2; lines.push([kind, p, deck]); }
     out.things += lines.length;
-    for (const [kind, p, deck] of lines) { if (kind >= 20) barrier(kind, p); else roads.push([kind, deck ? p : folds(p), deck, p]); yield; back(); }
-    roads.sort((a, b) => b[0] - a[0]);
-    for (const [kind, p, deck, raw] of roads) { if (kind < 6) ribbon(0, 20, HALF[kind] + 2.1, p, deck, !deck); const len = ribbon(1, kind, HALF[kind], p, deck, kind !== 6 && !deck); if (kind < 6 && !deck) yield* along(kind, raw, len); yield; }
+    for (const [kind, p, deck] of lines) { if (kind >= 30) { const [x0, y0, x1, y1, x2, y2] = p; patch(kind + 30, (x0 + x2) / 2, (y0 + y2) / 2, Math.hypot(x1 - x0, y1 - y0) / 2, Math.hypot(x2 - x1, y2 - y1) / 2, Math.atan2(y1 - y0, x1 - x0)); } else if (kind >= 20) barrier(kind, p); else roads.push([kind, deck ? p : folds(p), deck, p]); yield; back(); }
+    const crowd = Math.min(1, nh / 8 / 260) * (Math.hypot(ox - 300, oy - 300) < 5000 ? 1 : .45);        // people: where buildings stand close together, most of all in the middle of town
+    for (let i = o + np + nt, e = i + nh; i < e; i += 8) if (q[i] & 4096) { const b = q[i + 4] / 50, a = q[i + 3] / 50, t = q[i + 5] / 1e4, s = q[i] & 2048 ? 1 : -1, d = s * (b / 2 + 5.4); patch(50, q[i + 1] / 50 - Math.sin(t) * d, q[i + 2] / 50 + Math.cos(t) * d, a / 2 - .15, 5.2, t); }
+    yield; roads.sort((a, b) => b[0] - a[0]);
+    for (const [kind, p, deck, raw] of roads) { if (kind < 6) ribbon(0, 20, HALF[kind] + 2.1, p, deck, !deck); const len = ribbon(1, kind, HALF[kind], p, deck, kind !== 6 && !deck); if ((kind < 6 || kind === 7) && !deck) yield* along(kind, raw, len, crowd); yield; }
     for (let e = o + np; o < e; o += 5) { const kind = q[o], x = q[o + 1] / 50, y = q[o + 2] / 50, turn = q[o + 3] / 1e4, size = q[o + 4], h = hash(q[o + 1], q[o + 2]);
       if (kind === 7) { const w = size / 20, t = RI[2], c2 = Math.cos(turn), s2 = Math.sin(turn); t.room(6 * 20); for (let v = -w + .5; v < w - .3; v += 1.2) { const a = [[-1.3, v], [1.3, v], [1.3, v + .6], [-1.3, v + .6]].map(([u, z]) => rv(x + u * c2 - z * s2, y + u * s2 + z * c2, 0, 0, 1, 40, 0)); t.a.set([a[0], a[1], a[2], a[0], a[2], a[3]], t.n); t.n += 6; } out.things++; }
       else if (THING[kind]) { gz = land(x + ox, y + oy); lift = 0; place(x, y, turn); THING[kind](h, size); out.things++; } if ((o & 15) === 0) yield; }

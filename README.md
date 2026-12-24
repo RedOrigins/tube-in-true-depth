@@ -77,7 +77,7 @@ Needs Python 3.8+ with numpy, pyarrow, shapely 2.1+, pyproj and pillow.
 - **Interpolated:** tunnel level between platforms.
 - **Pinned to the ground:** open-air and shallow stations, which can sit a few metres off TfL's figure.
 - **City:** real building outlines from Overture Maps, true to scale while the ground follows the height stretch. Where no height is recorded it is estimated, and small neighbours are merged into blocks. Colours and windows are invented, and some landmarks and bridge details are drawn by hand.
-- **Street level:** roads, crossings, walls, fences, hedges, trees and street furniture stand where OpenStreetMap has them. House roofs sit on real house outlines, but their shape, chimneys and dormers are guessed. Parked cars, traffic, rooftop plant and the street lamps that nobody has mapped are placed by rule.
+- **Street level:** roads, crossings, walls, fences, hedges, trees and street furniture stand where OpenStreetMap has them. House roofs sit on real house outlines, but their shape, chimneys and dormers are guessed. Sports pitches are mapped, simplified to rectangles. Parked cars, traffic, people, back gardens, rooftop plant and the street lamps that nobody has mapped are placed by rule.
 - **Drawn:** linings and lights. Distant tunnels are thickened so they stay visible.
 - **Viaducts:** where the source lets open-air track dip into a valley or a river, it is held up at 1 in 40 or less and drawn on brick arches; those heights are estimates.
 - **Elizabeth line:** track positions are mapped, but depths are published estimates (sources in `tools/elizabeth.py`), joined by straight slopes to each tunnel mouth.

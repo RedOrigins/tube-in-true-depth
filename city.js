@@ -25,7 +25,7 @@ vec3 V=-rp/d,N=normalize(cross(dFdx(rp),dFdy(rp)));if(dot(N,V)<0.)N=-N;
 float up=smoothstep(.5,.9,N.y),l=max(dot(N,normalize(SUN)),0.),near=1.-smoothstep(250.,900.,d);
 vec3 c=tone;
 #ifndef PLAIN
-vec2 t=normalize(vec2(-N.z,N.x)+1e-5);float a=dot(wp.xz,t);
+float turn=floor(atan(N.x,-N.z)*28.6479+.5)/28.6479;vec2 t=vec2(cos(turn),sin(turn));float a=dot(wp.xz,t);      // whole steps of 2 degrees: the slightest noise in N, times kilometres from the origin, would fray the windows
 vec2 w=vec2(a/3.2,hh/3.5),f=fwidth(w)+1e-4;vec2 q=smoothstep(vec2(.24)-f,vec2(.24)+f,abs(fract(w)-.5));float win=(1.-q.x)*(1.-q.y)*near*step(abs(N.y),.45)*(1.-step(.5,plain))*step(1.,hh);
 c=mix(c,mix(vec3(.24,.28,.33),vec3(.75,.88,.96),glass*.6+.25*max(N.y,0.)),win*mix(.42,.6,glass));
 if(d<170.&&plain<.5&&abs(N.y)<.45){                          // seen up close: sills and lintels, glazing bars, front doors, courses of brick
@@ -81,7 +81,7 @@ gl_FragColor=vec4(mix(texture2D(bg,gl_FragCoord.xy*bgs).rgb,fogged(c,d),city*mix
   const PARTS = { b: [['near', { far: clear }], ['solid', { past: clear }]], s: [['near', { far: edge, within: melt }], ['edge', { far: () => Math.min(clear(), edge()), beyond: melt }], ['fade', { past: clear, far: edge, beyond: melt }]], f: [['block', { near: melt, far: gone }], ['far', { past: gone }]] };
   function letGo() { this.array = null; }                              // once the graphics card has it; out here, so it does not keep a whole tile's arrays alive
   function flush(t, kind) {
-    if (!t.p.length) return; const roofs = t.ix.length / 3, face = new Uint8Array(roofs + t.wf.length); face.set(t.wf, roofs); for (const i of t.wx) t.ix.push(i); const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(t.p, 3)); geo.setAttribute('gc', new THREE.Float32BufferAttribute(t.g, 2)); geo.setIndex(t.ix);
+    if (!t.p.length) return; const roofs = t.ix.length / 3, face = new Uint8Array(roofs + t.wf.length); face.set(t.wf, roofs); const ix = new Uint32Array(t.ix.length + t.wx.length); ix.set(t.ix); ix.set(t.wx, t.ix.length); const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(t.p, 3)); geo.setAttribute('gc', new THREE.Float32BufferAttribute(t.g, 2)); geo.setIndex(new THREE.BufferAttribute(ix, 1));
     const [x0, x1, z0, z1, top] = t.b, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, R = Math.hypot(x1 - x0, z1 - z0) / 2; geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 300, cz), Math.hypot(R, 700 + top));
     /* the shaders leave out detailed buildings beyond `edge` and blocks nearer than where the dissolve begins, so those cells can go unseen */
     cut(geo, kind === 's' ? 200 : kind === 'f' ? 500 : 400, { face, front: true, g: i => t.g[i * 2], h: i => t.p[i * 3 + 1] });

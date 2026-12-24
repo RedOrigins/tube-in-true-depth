@@ -9,7 +9,7 @@ The map is cut into cells of 250 m; a file holds 16 x 16 of them. Everything is 
   r  lines    [class, points, height, x, y, x, y ...]            height: 0 on the ground, else tenths of a metre above sea level (unstretched) of a bridge deck
   p  objects  [class, x, y, turn, size]                          turn in ten-thousandths of a radian, size depends on the class
   t  trees    [x, y]
-  h  roofs    [kind, x, y, along, across, turn, base, top]       base: tenths above sea level, top: fiftieths above the base
+  h  roofs    [kind (bits: 0-3 shape, 4-6 variety, 7-10 colour, 11-12 garden), x, y, along, across, turn, base, top]       base: tenths above sea level, top: fiftieths above the base
 """
 import base64, collections, glob, json, math, os, pickle, re, struct, sys, zlib
 import numpy as np, pyarrow.parquet as pq, shapely
@@ -94,6 +94,7 @@ def streets(data, work):
         for r in shapely.get_parts(shapely.difference(q, shapely.union_all(kerb[hit[i]]))) if i in hit else [q]:
             if r.geom_type == 'LineString' and r.length > 1.5:
                 for s in pieces(r): C.line(k, np.array(s.coords), z)
+    np.save(f'{work}/drive.npy', np.array(shapely.to_wkb(np.array([q for q, _ in drive])), dtype=object), allow_pickle=True)          # for roofs(): gardens lie on the side away from the road
     roads = shapely.STRtree([q for q, _ in drive]); WIDE = [7, 7, 6, 5.5, 4.5, 3.8, 2.4]
     t, g = read(f'{data}/furn.pq', ['class', 'height'], set(THINGS) | set(WALLS)); mid = shapely.centroid(g); near = np.full(len(g), -1); q = roads.query_nearest(mid, max_distance=40, all_matches=False); near[q[0]] = q[1]
     for i, (k, hgt) in enumerate(zip(t['class'].to_pylist(), t['height'].to_pylist())):
@@ -118,6 +119,13 @@ def streets(data, work):
             r = np.array(shapely.minimum_rotated_rectangle(f).exterior.coords); e = r[1:3] - r[:2]; l = np.hypot(*e.T); turn = math.atan2(*e[int(l[1] > l[0])][::-1]); size = min(3000, l.max() * 10)
             if c == 23 and f.area > 400: continue
         C.thing(c, x, y, turn, hgt * 10 if hgt and c in (11, 18, 25) else size)
+    t, g = read(f'{data}/use.pq', ['class'], {'pitch'})
+    for f in g:                                      # sports pitches, as the rectangle that fits them: [30 big, 31 court, two opposite corners' sides]
+        if 'Polygon' not in f.geom_type or not 120 < f.area < 16000: continue
+        b = shapely.minimum_rotated_rectangle(f); r = np.array(b.exterior.coords)
+        if f.area < b.area * .8: continue
+        if math.dist(r[0], r[1]) < math.dist(r[1], r[2]): r = r[1:]
+        C.line(30 if f.area > 2500 else 31, r[:4] if len(r) > 4 else np.vstack([r, 2 * (r[0] + r[2]) / 2 - r[1]])[:4])
     seen = set()
     for n in range(1, 9):                            # the city's own scattered trees first, so near and far agree
         for x, y in np.frombuffer(base64.b64decode(re.search(r'"trees":"([^"]*)"', open(f'{ROOT}/surface/s{n}.js').read()).group(1)), '<i4').reshape(-1, 2): seen.add((int(x), int(y))); C.tree(x, y)
@@ -127,13 +135,14 @@ def streets(data, work):
     C.save(f'{work}/streets.pkl')
 
 
-def roofs(n, data, work):
+def roofs(n, data, work):                             # streets() must have run first
     C = Cells(); S = [(shapely.Polygon(r[0], r[1:]).buffer(0), gz, h, kind, col) for r, gz, lo, h, kind, col in solids(n) if len(r[0]) > 2 and lo == 0]; tree = shapely.STRtree([s[0] for s in S]); rnd = np.random.default_rng(n)
     own = f'{data}/bld_s{n}.pq'; t, g = read(own if os.path.exists(own) else f'{data}/bld.pq', ['id', 'roof_shape', 'height']); area = shapely.area(g); mid = shapely.centroid(g); box = shapely.minimum_rotated_rectangle(g); fill = area / np.maximum(shapely.area(box), 1)
     own = np.full(len(g), -1); q = tree.query(mid, predicate='within'); own[q[0]] = q[1]; touch = shapely.STRtree(g); full = collections.Counter()
     pick = np.flatnonzero((own >= 0) & (area > 22) & (area < 420) & (fill > .68)); pairs = touch.query(g[pick], predicate='dwithin', distance=.4); beside = collections.defaultdict(list)
     for a, b in pairs.T:
         if pick[a] != b and area[b] > 22: beside[pick[a]].append(b)
+    roads = shapely.STRtree(shapely.from_wkb(np.load(f'{work}/drive.npy', allow_pickle=True)))
     xy = shapely.get_coordinates(mid); shape = t['roof_shape'].to_pylist(); ids = t['id'].to_pylist()
     for i in pick:
         poly, gz, h, kind, col = S[own[i]]
@@ -141,7 +150,13 @@ def roofs(n, data, work):
         r = shapely.get_coordinates(box[i]); e = r[1:3] - r[:2]; l = np.hypot(*e.T); a = [math.atan2(v[1], v[0]) for v in e]; k = int(l[1] > l[0])
         if beside[i]: d = xy[beside[i]] - xy[i]; w = [sum(abs(v[0] * math.cos(q) + v[1] * math.sin(q)) / (np.hypot(*v) + 1e-6) for v in d) for q in a]; k = int(w[1] > w[0])       # the ridge runs along the terrace
         s = zlib.crc32(ids[i].encode()); flat = shape[i] == 'flat' or h > 13 and s % 100 < 45 or area[i] > 260; kind = 1 if flat else 2 if shape[i] == 'hipped' or not beside[i] and s % 100 < 35 else 0
-        c = (r[0] + r[2]) / 2; C.roof(kind + 4 * min(2, len(beside[i])) + 16 * (s >> 8 & 7) + 128 * int(col), c[0], c[1], l[k], l[1 - k], a[k], gz, h); full[own[i]] += area[i]
+        c = (r[0] + r[2]) / 2; garden = 0
+        if area[i] < 200 and h < 13:                 # a back garden, unless something stands there
+            n0 = np.array([-math.sin(a[k]), math.cos(a[k])]); near = roads.query_nearest(mid[i], max_distance=60, all_matches=False)
+            if len(near):
+                p = shapely.get_coordinates(shapely.shortest_line(mid[i], roads.geometries[near[0]]))[1] - c; side = -1 if n0 @ p > 0 else 1; m = shapely.Point(c + n0 * side * (l[1 - k] / 2 + 6))
+                if not any(S[q][0].contains(m) for q in tree.query(m)) and roads.geometries[near[0]].distance(m) > 9: garden = 4096 + 2048 * (side > 0)
+        C.roof(garden + kind + 4 * min(2, len(beside[i])) + 16 * (s >> 8 & 7) + 128 * int(col), c[0], c[1], l[k], l[1 - k], a[k], gz, h); full[own[i]] += area[i]
     for i, (poly, gz, h, kind, col) in enumerate(S):   # plant, tanks and stair heads on the big flat roofs that have no houses on them
         if kind & 15 or h < 7 or poly.area < 260 or full[i] > poly.area * .3 or poly.geom_type != 'Polygon': continue
         inner = poly.buffer(-3)
